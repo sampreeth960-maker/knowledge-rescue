@@ -10,6 +10,46 @@ import {
 import { useAppContext } from "../context/AppContext";
 import { getTradeTerminology } from "../utils/tradeTerminology";
 
+interface ChecklistItemDef {
+  key: string;
+  label: string;
+  critical?: boolean;
+}
+
+const MOTORCYCLE_CHECKLIST: ChecklistItemDef[] = [
+  { key: "problem_accurate", label: "Problem description is accurate." },
+  { key: "vehicle_info_correct", label: "Vehicle information is correct." },
+  { key: "observations_recorded", label: "Observations are accurately recorded." },
+  { key: "causes_separated", label: "Possible and confirmed causes are distinguished." },
+  { key: "procedure_reviewed", label: "Repair procedure is reviewed." },
+  { key: "safety_present", label: "Safety precautions are present." },
+  { key: "verification_documented", label: "Verification is documented where available." },
+];
+
+const ELECTRICIAN_CHECKLIST: ChecklistItemDef[] = [
+  { key: "equipment_circuit_reviewed", label: "Electrical equipment and circuit details are reviewed." },
+  { key: "observations_accurate", label: "Observations are accurate." },
+  { key: "causes_separated", label: "Suspected and confirmed causes are separated." },
+  {
+    key: "no_live_circuit_instructions",
+    label: "No unsafe live-circuit instructions are present.",
+    critical: true,
+  },
+  { key: "safety_warnings_correct", label: "Safety warnings are correct.", critical: true },
+  {
+    key: "qualified_electrician_review",
+    label: "Qualified electrician review is completed (apprentices cannot approve).",
+    critical: true,
+  },
+  { key: "verification_documented", label: "Verification is documented where available." },
+];
+
+const QUALIFIED_ELECTRICIAN_ROLES = new Set([
+  "experienced_electrician",
+  "master_worker",
+  "reviewer",
+]);
+
 export function GuideApprovalPage() {
   const { id } = useParams<{ id: string }>();
   const { activeWorker, setNotification } = useAppContext();
@@ -19,13 +59,7 @@ export function GuideApprovalPage() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const [checkAccuracy, setCheckAccuracy] = useState(false);
-  const [checkCompleteness, setCheckCompleteness] = useState(false);
-  const [checkSafety, setCheckSafety] = useState(false);
-  const [checkTools, setCheckTools] = useState(false);
-  const [checkWorkerConfirm, setCheckWorkerConfirm] = useState(false);
-  const [checkElectricalQualified, setCheckElectricalQualified] = useState(false);
+  const [checklist, setChecklist] = useState<Record<string, boolean>>({});
   const [notes, setNotes] = useState("");
 
   const loadData = async (guideId: number) => {
@@ -66,12 +100,22 @@ export function GuideApprovalPage() {
   }
 
   const terminology = getTradeTerminology(guide.trade_slug);
-  const allBaseChecks =
-    checkAccuracy && checkCompleteness && checkSafety && checkTools && checkWorkerConfirm;
+  const activeChecklistDefs = terminology.isElectrician
+    ? ELECTRICIAN_CHECKLIST
+    : MOTORCYCLE_CHECKLIST;
+
+  const allChecksComplete = activeChecklistDefs.every((item) => Boolean(checklist[item.key]));
+  const isApprenticeReviewer = Boolean(activeWorker?.role.includes("apprentice"));
+  const isAuthorizedElectricianReviewer =
+    !terminology.isElectrician ||
+    Boolean(activeWorker && QUALIFIED_ELECTRICIAN_ROLES.has(activeWorker.role));
+
   const canApprove =
     guide.status === "pending_review" &&
-    allBaseChecks &&
-    (!terminology.isElectrician || checkElectricalQualified);
+    Boolean(activeWorker) &&
+    !isApprenticeReviewer &&
+    isAuthorizedElectricianReviewer &&
+    allChecksComplete;
 
   const handleTransition = async (
     targetStatus: "draft" | "pending_review" | "approved" | "archived"
@@ -83,8 +127,9 @@ export function GuideApprovalPage() {
         target_status: targetStatus,
         actor_worker_id: activeWorker?.id,
         notes: notes.trim() || `Transitioned to ${targetStatus}`,
-        checklist_confirmed: allBaseChecks,
-        qualified_electrical_review: checkElectricalQualified,
+        checklist_confirmed: allChecksComplete,
+        qualified_electrical_review: Boolean(checklist.qualified_electrician_review),
+        checklist: targetStatus === "approved" ? checklist : {},
       });
       setGuide(updated);
       const logList = await apiClient.getGuideApprovalLogs(guide.id);
@@ -100,7 +145,7 @@ export function GuideApprovalPage() {
   return (
     <AppShell
       title={`Approval Review: ${guide.title}`}
-      subtitle="Guides require explicit verification and checklist confirmation before apprentices can access them."
+      subtitle="Guides require explicit verification and role-authorized approval before apprentices can access them."
       breadcrumbs={[
         { label: "Master", to: "/master" },
         { label: `Guide #${guide.id}`, to: `/master/guide/${guide.id}` },
@@ -111,9 +156,27 @@ export function GuideApprovalPage() {
         <GuideStatusBadge status={guide.status} />
         <OriginBadge originType={guide.origin_type} isDemo={guide.is_demo} />
         <span className="text-xs text-[#777B80]">
-          Reviewer Profile: {activeWorker ? `${activeWorker.full_name} (${activeWorker.role})` : "None selected"}
+          Active Reviewer:{" "}
+          {activeWorker
+            ? `${activeWorker.full_name} (${activeWorker.role.replace(/_/g, " ")})`
+            : "None selected"}
         </span>
       </div>
+
+      {isApprenticeReviewer && (
+        <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900">
+          Apprentice profiles cannot approve knowledge guides. Switch to an authorized master
+          profile in <Link to="/role" className="font-semibold underline">Role Selection</Link>.
+        </div>
+      )}
+
+      {!isApprenticeReviewer && !isAuthorizedElectricianReviewer && (
+        <div role="alert" className="rounded-xl border border-amber-400 bg-amber-50 p-4 text-sm text-amber-950">
+          <strong>Qualified Electrical Review Required:</strong> Only an{" "}
+          <code>experienced_electrician</code>, <code>master_worker</code>, or{" "}
+          <code>reviewer</code> can approve Electrical Work guides.
+        </div>
+      )}
 
       <ElectricalSafetyAlert
         texts={[guide.title, ...(guide.latest_revision?.safety_warnings ?? [])]}
@@ -129,45 +192,36 @@ export function GuideApprovalPage() {
       <div className="grid gap-6 lg:grid-cols-12">
         <section className="space-y-4 rounded-xl border border-[#E7E5DF] bg-white p-6 shadow-sm lg:col-span-7">
           <h2 className="font-heading text-lg font-bold text-[#172536]">
-            Mandatory Verification Checklist
+            {terminology.isElectrician
+              ? "Electrician Verification Checklist"
+              : "Motorcycle Mechanic Verification Checklist"}
           </h2>
           <p className="text-xs text-[#777B80]">
-            No guide is ever approved automatically. Complete all items before approving.
+            A checklist supports human review and never triggers automatic approval. Complete all
+            items before approving.
           </p>
 
-          <div className="space-y-3 text-sm">
-            {[
-              ["Factual accuracy matches workshop practice", checkAccuracy, setCheckAccuracy],
-              ["Completeness (symptoms, steps, verification included)", checkCompleteness, setCheckCompleteness],
-              ["Safety precautions clearly protect apprentices", checkSafety, setCheckSafety],
-              ["Correct tools and procedures specified", checkTools, setCheckTools],
-              ["Original worker confirmation recorded", checkWorkerConfirm, setCheckWorkerConfirm],
-            ].map(([label, checked, setter]) => (
-              <label key={label as string} className="flex items-start gap-2.5">
+          <div className="space-y-2.5 text-sm">
+            {activeChecklistDefs.map((item) => (
+              <label
+                key={item.key}
+                className={`flex items-start gap-2.5 rounded-lg p-2.5 ${
+                  item.critical
+                    ? "border border-amber-300 bg-amber-50 font-medium text-amber-950"
+                    : "border border-[#E7E5DF] bg-[#F7F6F2]"
+                }`}
+              >
                 <input
                   type="checkbox"
-                  checked={checked as boolean}
-                  onChange={(e) => (setter as (v: boolean) => void)(e.target.checked)}
-                  className="mt-1 h-4 w-4 rounded border-[#E7E5DF]"
+                  checked={Boolean(checklist[item.key])}
+                  onChange={(e) =>
+                    setChecklist({ ...checklist, [item.key]: e.target.checked })
+                  }
+                  className="mt-0.5 h-4 w-4 rounded border-[#E7E5DF]"
                 />
-                <span>{label as string}</span>
+                <span>{item.label}</span>
               </label>
             ))}
-
-            {terminology.isElectrician && (
-              <label className="flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-50 p-3 font-medium text-amber-950">
-                <input
-                  type="checkbox"
-                  checked={checkElectricalQualified}
-                  onChange={(e) => setCheckElectricalQualified(e.target.checked)}
-                  className="mt-1 h-4 w-4 rounded border-amber-400"
-                />
-                <span>
-                  Qualified Electrical Review Confirmed: verified by an experienced electrician
-                  (energized work prohibited for apprentices).
-                </span>
-              </label>
-            )}
           </div>
 
           <div>
@@ -264,6 +318,11 @@ export function GuideApprovalPage() {
                   <div className="font-semibold text-[#172536]">
                     Rev {log.revision_number}: {log.from_status} → {log.to_status}
                   </div>
+                  {log.reviewer_role_snapshot && (
+                    <div className="mt-0.5 text-[#416B8A]">
+                      Role: {log.reviewer_role_snapshot.replace(/_/g, " ")}
+                    </div>
+                  )}
                   <div className="mt-0.5 text-[#777B80]">{log.notes || "No note"}</div>
                 </li>
               ))}

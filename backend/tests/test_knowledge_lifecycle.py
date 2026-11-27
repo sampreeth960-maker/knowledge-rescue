@@ -100,7 +100,7 @@ def test_guide_lifecycle_apprentice_access_and_revision_preservation(
     assert apprentice_get_approved.status_code == 200
     assert apprentice_get_approved.json()["approved_revision"]["revision_number"] == 1
 
-    # 6. Editing an approved guide creates revision 2 (draft) without overwriting revision 1
+    # 6. Editing an approved guide creates revision 2 (pending_review) without overwriting revision 1
     edit_resp = client.patch(
         f"/api/guides/{guide_id}",
         json={
@@ -113,9 +113,10 @@ def test_guide_lifecycle_apprentice_access_and_revision_preservation(
     edited = edit_resp.json()
     assert edited["current_revision_number"] == 2
     assert edited["approved_revision_number"] == 1
-    assert edited["status"] == "draft"
+    assert edited["status"] == "pending_review"
     assert edited["approved_revision"]["title"] == "Drum Brake Shoe Replacement & Free-Play Setup"
     assert edited["latest_revision"]["title"] == "Drum Brake Shoe & Cam Lever Servicing"
+    assert edited["latest_revision"]["parent_revision_number"] == 1
 
     revisions = client.get(f"/api/guides/{guide_id}/revisions").json()
     assert len(revisions) == 2
@@ -123,20 +124,27 @@ def test_guide_lifecycle_apprentice_access_and_revision_preservation(
     assert revisions[0]["is_published_snapshot"] is True
     assert revisions[0]["title"] == "Drum Brake Shoe Replacement & Free-Play Setup"
     assert revisions[1]["revision_number"] == 2
+    assert revisions[1]["parent_revision_number"] == 1
+    assert revisions[1]["approval_status_at_revision"] == "pending_review"
     assert revisions[1]["is_published_snapshot"] is False
 
-    # 7. Apprentice query only matches approved guides
+    # Previous approved revision 1 remains available to apprentices without exposing pending revision 2
+    apprentice_during_pending = client.get(f"/api/apprentice/guides/{guide_id}").json()
+    assert apprentice_during_pending["title"] == "Drum Brake Shoe Replacement & Free-Play Setup"
+    assert apprentice_during_pending["latest_revision"]["revision_number"] == 1
+
+    # 7. Apprentice query only matches verified approved guides
     query_resp = client.post(
         "/api/apprentice/queries",
         json={
             "trade_id": trade_id,
             "language_code": "en",
-            "query_text": "clutch slip burning smell",
+            "query_text": "drum brake shoe",
         },
     )
     assert query_resp.status_code == 201
     matched_id = query_resp.json()["matched_guide_id"]
-    assert matched_id is not None
+    assert matched_id == guide_id
     matched_guide = client.get(f"/api/apprentice/guides/{matched_id}").json()
     assert matched_guide["status"] == "approved"
 
@@ -146,8 +154,11 @@ def test_demo_vs_verified_filtering(client: TestClient) -> None:
     assert len(demo_only) >= 1
     assert all(g["is_demo"] is True for g in demo_only)
 
-    verified_apprentice = client.get("/api/apprentice/guides?include_demo=false").json()
-    assert all(g["is_demo"] is False for g in verified_apprentice)
+    # Demonstration guides must never be returned by apprentice knowledge endpoints
+    apprentice_list = client.get("/api/apprentice/guides").json()
+    assert all(g["is_demo"] is False and g["origin_type"] == "verified_capture" for g in apprentice_list)
+    demo_id = demo_only[0]["id"]
+    assert client.get(f"/api/apprentice/guides/{demo_id}").status_code == 403
 
 
 def test_electrician_requires_qualified_review_and_refusal_when_unmatched(

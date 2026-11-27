@@ -208,21 +208,31 @@ export interface GuideRevision {
   id: number;
   guide_id: number;
   revision_number: number;
+  parent_revision_number?: number | null;
   title: string;
   summary: string;
   equipment_details: string;
+  circuit_or_location?: string;
   problem_description: string;
   conditions: string;
   symptoms: string[];
   possible_causes: string[];
   diagnostic_observations: string[];
+  diagnostic_history?: string[];
   confirmed_findings: string[];
   tools_required: string[];
   safety_warnings: string[];
   steps: GuideStep[];
+  missing_fields?: string[];
+  field_sources?: Record<string, string>;
+  correction_history?: Array<Record<string, unknown>>;
   verification_notes: string;
   change_summary: string;
   edited_by_worker_id: number | null;
+  reviewer_worker_id?: number | null;
+  reviewer_name_snapshot?: string;
+  reviewer_role_snapshot?: string;
+  review_checklist?: Record<string, boolean>;
   approval_status_at_revision: string;
   is_published_snapshot: boolean;
   created_at: string;
@@ -262,6 +272,8 @@ export interface GuideApprovalLog {
   from_status: string;
   to_status: string;
   actor_worker_id: number | null;
+  reviewer_role_snapshot?: string;
+  checklist?: Record<string, boolean>;
   notes: string;
   created_at: string;
 }
@@ -469,11 +481,13 @@ export const apiClient = {
       title?: string;
       summary?: string;
       equipment_details?: string;
+      circuit_or_location?: string;
       problem_description?: string;
       conditions?: string;
       symptoms?: string[];
       possible_causes?: string[];
       diagnostic_observations?: string[];
+      diagnostic_history?: string[];
       confirmed_findings?: string[];
       tools_required?: string[];
       safety_warnings?: string[];
@@ -495,6 +509,7 @@ export const apiClient = {
       notes?: string;
       checklist_confirmed?: boolean;
       qualified_electrical_review?: boolean;
+      checklist?: Record<string, boolean>;
     }
   ) =>
     requestJson<KnowledgeGuide>(`/api/guides/${guideId}/status`, {
@@ -506,12 +521,9 @@ export const apiClient = {
   getGuideApprovalLogs: (guideId: number) =>
     requestJson<GuideApprovalLog[]>(`/api/guides/${guideId}/approval-logs`),
 
-  getApprenticeGuides: (params?: { trade_id?: number; include_demo?: boolean }) => {
+  getApprenticeGuides: (params?: { trade_id?: number }) => {
     const query = new URLSearchParams();
     if (params?.trade_id) query.set("trade_id", String(params.trade_id));
-    if (params?.include_demo !== undefined) {
-      query.set("include_demo", String(params.include_demo));
-    }
     const qs = query.toString();
     return requestJson<KnowledgeGuide[]>(`/api/apprentice/guides${qs ? `?${qs}` : ""}`);
   },

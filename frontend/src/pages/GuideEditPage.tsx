@@ -87,10 +87,12 @@ export function GuideEditPage() {
   const [title, setTitle] = useState("");
   const [summary, setSummary] = useState("");
   const [equipmentDetails, setEquipmentDetails] = useState("");
+  const [circuitOrLocation, setCircuitOrLocation] = useState("");
   const [problemDescription, setProblemDescription] = useState("");
   const [conditions, setConditions] = useState("");
   const [symptoms, setSymptoms] = useState<string[]>([]);
   const [observations, setObservations] = useState<string[]>([]);
+  const [diagnosticHistory, setDiagnosticHistory] = useState<string[]>([]);
   const [causes, setCauses] = useState<string[]>([]);
   const [findings, setFindings] = useState<string[]>([]);
   const [tools, setTools] = useState<string[]>([]);
@@ -118,10 +120,12 @@ export function GuideEditPage() {
         setTitle(rev?.title ?? g.title);
         setSummary(rev?.summary ?? g.summary);
         setEquipmentDetails(rev?.equipment_details ?? "");
+        setCircuitOrLocation(rev?.circuit_or_location ?? "");
         setProblemDescription(rev?.problem_description ?? "");
         setConditions(rev?.conditions ?? "");
         setSymptoms(rev?.symptoms ?? []);
         setObservations(rev?.diagnostic_observations ?? []);
+        setDiagnosticHistory(rev?.diagnostic_history ?? []);
         setCauses(rev?.possible_causes ?? []);
         setFindings(rev?.confirmed_findings ?? []);
         setTools(rev?.tools_required ?? []);
@@ -164,10 +168,12 @@ export function GuideEditPage() {
         title: title.trim(),
         summary: summary.trim(),
         equipment_details: equipmentDetails.trim(),
+        circuit_or_location: circuitOrLocation.trim(),
         problem_description: problemDescription.trim(),
         conditions: conditions.trim(),
         symptoms,
         diagnostic_observations: observations,
+        diagnostic_history: diagnosticHistory,
         possible_causes: causes,
         confirmed_findings: findings,
         tools_required: tools,
@@ -180,8 +186,8 @@ export function GuideEditPage() {
 
       setNotification(
         `Saved Revision ${updated.current_revision_number}. ${
-          guide.status === "approved"
-            ? "Approved revision remains intact while this new draft awaits review."
+          guide.status === "approved" || guide.approved_revision_number !== null
+            ? "New revision set to pending_review while previously approved revision remains live for apprentices."
             : ""
         }`
       );
@@ -231,12 +237,13 @@ export function GuideEditPage() {
         { label: "Edit" },
       ]}
     >
-      {guide.status === "approved" && (
+      {(guide.status === "approved" || guide.approved_revision_number !== null) && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-          <strong>Revision Protection Active:</strong> Saving changes to this{" "}
-          <strong>approved</strong> guide creates a new draft revision (Revision{" "}
-          {guide.current_revision_number + 1}) and leaves approved Revision{" "}
-          {guide.approved_revision_number} untouched until reviewed.
+          <strong>Revision Protection Active:</strong> Saving changes creates Revision{" "}
+          {guide.current_revision_number + 1} (linked to parent Revision{" "}
+          {guide.current_revision_number}) in <strong>pending_review</strong> status. Approved
+          Revision {guide.approved_revision_number} remains untouched and available to apprentices
+          until this new revision is approved.
         </div>
       )}
 
@@ -283,6 +290,19 @@ export function GuideEditPage() {
           </div>
 
           <div>
+            <label htmlFor="edit-loc" className="block text-xs font-semibold text-[#172536]">
+              {terminology.isElectrician ? "Circuit or Equipment Location" : "Problem Location"}
+            </label>
+            <input
+              id="edit-loc"
+              type="text"
+              value={circuitOrLocation}
+              onChange={(e) => setCircuitOrLocation(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-[#E7E5DF] px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div className="sm:col-span-2">
             <label htmlFor="edit-cond" className="block text-xs font-semibold text-[#172536]">
               {terminology.conditionsLabel}
             </label>
@@ -353,6 +373,14 @@ export function GuideEditPage() {
             onChange={setTools}
             placeholder="Add tool or gauge..."
           />
+          {terminology.isElectrician && (
+            <EditableList
+              label="Diagnostic History"
+              items={diagnosticHistory}
+              onChange={setDiagnosticHistory}
+              placeholder="Add earlier breaker/test history..."
+            />
+          )}
           <EditableList
             label={terminology.safetyHeading}
             items={warnings}
@@ -475,7 +503,9 @@ export function GuideEditPage() {
               className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E7E5DF] bg-[#F7F6F2] px-3 py-2"
             >
               <span>
-                <strong>Rev {rev.revision_number}</strong> — {rev.change_summary}
+                <strong>Rev {rev.revision_number}</strong>
+                {rev.parent_revision_number ? ` (from Rev ${rev.parent_revision_number})` : ""} —{" "}
+                {rev.change_summary}
               </span>
               <span className="text-[#777B80]">
                 {rev.is_published_snapshot ? "Published Approved Snapshot" : rev.approval_status_at_revision}

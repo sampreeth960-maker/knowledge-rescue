@@ -155,7 +155,8 @@ export function ApprenticeDashboardPage() {
             <p className="mt-3 text-sm text-[#777B80]">Loading approved guides...</p>
           ) : approvedGuides.length === 0 ? (
             <p className="mt-3 text-sm text-[#777B80]">
-              No approved guides are available yet.
+              No verified approved guides are published yet. Demonstration, draft, and
+              pending-review guides are excluded from apprentice knowledge.
             </p>
           ) : (
             <div className="mt-4 space-y-3">

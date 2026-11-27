@@ -1,7 +1,7 @@
 """Schemas for knowledge guides, revisions, lifecycle transitions, and PDFs."""
 
 from datetime import datetime
-from typing import List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import Field
 
@@ -25,6 +25,7 @@ class KnowledgeGuideCreate(ApiSchema):
     title: str = Field(min_length=3, max_length=200)
     summary: str = Field(default="", max_length=2000)
     equipment_details: str = Field(default="", max_length=200)
+    circuit_or_location: str = Field(default="", max_length=200)
     problem_description: str = Field(default="", max_length=2000)
     conditions: str = Field(default="", max_length=1000)
     trade_id: int = Field(ge=1)
@@ -35,28 +36,34 @@ class KnowledgeGuideCreate(ApiSchema):
     symptoms: List[str] = Field(default_factory=list)
     possible_causes: List[str] = Field(default_factory=list)
     diagnostic_observations: List[str] = Field(default_factory=list)
+    diagnostic_history: List[str] = Field(default_factory=list)
     confirmed_findings: List[str] = Field(default_factory=list)
     tools_required: List[str] = Field(default_factory=list)
     safety_warnings: List[str] = Field(default_factory=list)
     steps: List[GuideStep] = Field(default_factory=list)
+    missing_fields: List[str] = Field(default_factory=list)
+    field_sources: Dict[str, str] = Field(default_factory=dict)
+    correction_history: List[Dict[str, Any]] = Field(default_factory=list)
     verification_notes: str = Field(default="", max_length=1000)
 
 
 class KnowledgeGuideUpdate(ApiSchema):
     """Payload to edit a knowledge guide.
 
-    Editing an approved guide creates a new draft revision and preserves the
-    previously approved revision snapshot unchanged.
+    Editing an approved guide creates a new ``pending_review`` revision while
+    preserving the previously approved revision snapshot for apprentices.
     """
 
     title: Optional[str] = Field(default=None, min_length=3, max_length=200)
     summary: Optional[str] = Field(default=None, max_length=2000)
     equipment_details: Optional[str] = Field(default=None, max_length=200)
+    circuit_or_location: Optional[str] = Field(default=None, max_length=200)
     problem_description: Optional[str] = Field(default=None, max_length=2000)
     conditions: Optional[str] = Field(default=None, max_length=1000)
     symptoms: Optional[List[str]] = None
     possible_causes: Optional[List[str]] = None
     diagnostic_observations: Optional[List[str]] = None
+    diagnostic_history: Optional[List[str]] = None
     confirmed_findings: Optional[List[str]] = None
     tools_required: Optional[List[str]] = None
     safety_warnings: Optional[List[str]] = None
@@ -74,6 +81,7 @@ class GuideStatusTransition(ApiSchema):
     notes: str = Field(default="", max_length=1000)
     checklist_confirmed: bool = False
     qualified_electrical_review: bool = False
+    checklist: Dict[str, bool] = Field(default_factory=dict)
 
 
 class GuideRevisionRead(ApiSchema):
@@ -82,21 +90,31 @@ class GuideRevisionRead(ApiSchema):
     id: int
     guide_id: int
     revision_number: int
+    parent_revision_number: Optional[int] = None
     title: str
     summary: str
     equipment_details: str
+    circuit_or_location: str
     problem_description: str
     conditions: str
     symptoms: List[str]
     possible_causes: List[str]
     diagnostic_observations: List[str]
+    diagnostic_history: List[str]
     confirmed_findings: List[str]
     tools_required: List[str]
     safety_warnings: List[str]
     steps: List[GuideStep]
+    missing_fields: List[str]
+    field_sources: Dict[str, str]
+    correction_history: List[Dict[str, Any]]
     verification_notes: str
     change_summary: str
     edited_by_worker_id: Optional[int]
+    reviewer_worker_id: Optional[int] = None
+    reviewer_name_snapshot: str = ""
+    reviewer_role_snapshot: str = ""
+    review_checklist: Dict[str, bool] = Field(default_factory=dict)
     approval_status_at_revision: str
     is_published_snapshot: bool
     created_at: datetime
@@ -111,6 +129,8 @@ class GuideApprovalLogRead(ApiSchema):
     from_status: str
     to_status: str
     actor_worker_id: Optional[int]
+    reviewer_role_snapshot: str = ""
+    checklist: Dict[str, bool] = Field(default_factory=dict)
     notes: str
     created_at: datetime
 

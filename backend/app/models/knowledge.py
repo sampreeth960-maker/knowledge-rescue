@@ -91,20 +91,32 @@ class GuideRevision(Base):
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
     equipment_details: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    circuit_or_location: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     problem_description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     conditions: Mapped[str] = mapped_column(Text, nullable=False, default="")
     symptoms_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     possible_causes_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     diagnostic_observations_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    diagnostic_history_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     confirmed_findings_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     tools_required_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     safety_warnings_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     steps_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    missing_fields_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    field_sources_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    correction_history_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     verification_notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     change_summary: Mapped[str] = mapped_column(String(255), nullable=False, default="Initial draft")
+    parent_revision_number: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     edited_by_worker_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("worker_profiles.id", ondelete="SET NULL"), nullable=True
     )
+    reviewer_worker_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("worker_profiles.id", ondelete="SET NULL"), nullable=True
+    )
+    reviewer_name_snapshot: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    reviewer_role_snapshot: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    review_checklist_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     approval_status_at_revision: Mapped[str] = mapped_column(
         String(32), nullable=False, default="draft"
     )
@@ -112,7 +124,8 @@ class GuideRevision(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     guide: Mapped["KnowledgeGuide"] = relationship(back_populates="revisions")
-    edited_by_worker = relationship("WorkerProfile")
+    edited_by_worker = relationship("WorkerProfile", foreign_keys=[edited_by_worker_id])
+    reviewer_worker = relationship("WorkerProfile", foreign_keys=[reviewer_worker_id])
 
 
 class GuideApprovalLog(Base):
@@ -130,6 +143,8 @@ class GuideApprovalLog(Base):
     actor_worker_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("worker_profiles.id", ondelete="SET NULL"), nullable=True
     )
+    reviewer_role_snapshot: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    checklist_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 

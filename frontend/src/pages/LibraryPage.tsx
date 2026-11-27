@@ -76,7 +76,7 @@ export function LibraryPage() {
       title="Knowledge Library"
       subtitle={
         roleMode === "apprentice"
-          ? "Showing approved knowledge guides only. Draft and pending-review records are hidden."
+          ? "Showing verified approved knowledge guides only. Draft, pending-review, archived, and demonstration guides are excluded."
           : "Search and filter captured workshop guides across trades, languages, and lifecycle statuses."
       }
       breadcrumbs={[{ label: "Overview", to: "/" }, { label: "Knowledge Library" }]}

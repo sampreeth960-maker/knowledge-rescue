@@ -349,7 +349,7 @@ describe("Knowledge Rescue Phase 2 UI", () => {
     vi.spyOn(apiClient, "getGuideApprovalLogs").mockResolvedValue([]);
 
     renderAt("/master/guide/3/approve");
-    expect(await screen.findByText(/Qualified Electrical Review Confirmed/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Qualified electrician review is completed/i)).toBeInTheDocument();
     const approveBtn = screen.getByRole("button", { name: /Approve Knowledge Guide/i });
     expect(approveBtn).toBeDisabled();
   });

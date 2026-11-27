@@ -26,8 +26,8 @@ from app.schemas.interview import (
     InterviewSessionRead,
     TranscriptRead,
 )
-from app.schemas.knowledge import GuideStep, KnowledgeGuideCreate, KnowledgeGuideRead
-from app.services import knowledge_service
+from app.schemas.knowledge import KnowledgeGuideRead
+from app.services import guide_generator, knowledge_service
 from app.services.adaptive_interview import evaluate_adaptive_interview_state
 
 _FALLBACK_PROMPTS = [
@@ -409,97 +409,10 @@ def complete_interview_session(db: Session, session_id: int) -> InterviewSession
     return get_interview_session(db, session.id)
 
 
-def _as_list(val: Any) -> List[str]:
-    if isinstance(val, list):
-        return [str(v) for v in val if str(v).strip()]
-    if isinstance(val, str) and val.strip():
-        return [val.strip()]
-    return []
-
-
 def generate_guide_from_session(db: Session, session_id: int) -> KnowledgeGuideRead:
     """Deterministically structure a draft knowledge guide from adaptive interview state."""
     session_read = get_interview_session(db, session_id)
     trade = db.get(TradeCategory, session_read.trade_id)
-    known = session_read.adaptive_state.known_facts if session_read.adaptive_state else {}
-
-    is_elec = bool(trade and trade.slug == "electrical-work")
-    equipment = (
-        str(known.get("electrical_system" if is_elec else "vehicle_make_model") or "")
-        or session_read.equipment_or_vehicle
-    )
-    problem_desc = (
-        str(known.get("observed_fault" if is_elec else "problem_description") or "")
-        or session_read.initial_problem
-    )
-    conditions = str(
-        known.get("operating_conditions_load" if is_elec else "conditions_and_speed") or ""
-    )
-    symptoms = _as_list(known.get("symptoms"))
-    possible_causes = _as_list(
-        known.get("suspected_causes" if is_elec else "possible_causes")
-    )
-    observations = _as_list(
-        known.get("previous_observations" if is_elec else "diagnostic_observations")
-    )
-    confirmed_findings = _as_list(known.get("confirmed_findings"))
-    tools_required = _as_list(known.get("tools_and_equipment"))
-    safety_warnings = _as_list(known.get("safety_precautions"))
-
-    raw_steps = _as_list(known.get("work_performed" if is_elec else "repair_steps"))
-    steps: List[GuideStep] = [
-        GuideStep(
-            step_number=idx + 1,
-            instruction=step_text,
-            check_point="Captured from adaptive interview",
-        )
-        for idx, step_text in enumerate(raw_steps)
-    ]
-
-    if not steps and session_read.initial_problem:
-        steps.append(
-            GuideStep(
-                step_number=1,
-                instruction=session_read.initial_problem,
-                check_point="Initial workshop statement — refine steps in Guide Editor.",
-            )
-        )
-
-    if is_elec and not safety_warnings:
-        safety_warnings.append(
-            "Isolate main supply only if safe for a competent person and verify zero voltage before inspecting conductors. Apprentices must never work on energized circuits."
-        )
-
-    if session_read.adaptive_state and session_read.adaptive_state.safety_alert.level == "critical":
-        crit_msg = session_read.adaptive_state.safety_alert.warning_message
-        if crit_msg and crit_msg not in safety_warnings:
-            safety_warnings.insert(0, crit_msg)
-
-    verification_notes = str(
-        known.get("verification" if is_elec else "post_repair_verification") or ""
-    )
-
-    payload = KnowledgeGuideCreate(
-        title=session_read.topic,
-        summary=(
-            problem_desc
-            or f"Draft structured from adaptive interview session #{session_read.id}."
-        ),
-        equipment_details=equipment,
-        problem_description=problem_desc,
-        conditions=conditions,
-        trade_id=session_read.trade_id,
-        author_worker_id=session_read.worker_id,
-        source_session_id=session_read.id,
-        language_code=session_read.language_code,
-        origin_type="demo_sample" if session_read.is_demo else "verified_capture",
-        symptoms=symptoms,
-        possible_causes=possible_causes,
-        diagnostic_observations=observations,
-        confirmed_findings=confirmed_findings,
-        tools_required=tools_required,
-        safety_warnings=safety_warnings,
-        steps=steps,
-        verification_notes=verification_notes,
-    )
+    trade_slug = trade.slug if trade else "motorcycle-mechanics"
+    payload = guide_generator.build_guide_payload_from_interview(session_read, trade_slug)
     return knowledge_service.create_guide(db, payload)

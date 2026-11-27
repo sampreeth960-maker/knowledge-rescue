@@ -456,6 +456,22 @@ def _apply_sqlite_migrations(manager: DatabaseManager) -> None:
             ("status_tag", "VARCHAR(24) NOT NULL DEFAULT 'answered'"),
             ("is_skipped", "BOOLEAN NOT NULL DEFAULT 0"),
         ],
+        "guide_revisions": [
+            ("circuit_or_location", "VARCHAR(200) NOT NULL DEFAULT ''"),
+            ("diagnostic_history_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("missing_fields_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("field_sources_json", "TEXT NOT NULL DEFAULT '{}'"),
+            ("correction_history_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("parent_revision_number", "INTEGER"),
+            ("reviewer_worker_id", "INTEGER"),
+            ("reviewer_name_snapshot", "VARCHAR(120) NOT NULL DEFAULT ''"),
+            ("reviewer_role_snapshot", "VARCHAR(64) NOT NULL DEFAULT ''"),
+            ("review_checklist_json", "TEXT NOT NULL DEFAULT '{}'"),
+        ],
+        "guide_approval_logs": [
+            ("reviewer_role_snapshot", "VARCHAR(64) NOT NULL DEFAULT ''"),
+            ("checklist_json", "TEXT NOT NULL DEFAULT '{}'"),
+        ],
     }
 
     with manager.engine.begin() as conn:

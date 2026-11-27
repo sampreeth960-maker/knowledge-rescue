@@ -144,15 +144,10 @@ def list_guide_pdfs(
 )
 def list_apprentice_guides(
     trade_id: Optional[int] = Query(default=None, ge=1),
-    include_demo: bool = Query(default=True),
     db: Session = Depends(get_db),
 ) -> List[KnowledgeGuideRead]:
-    """Return ONLY approved knowledge guides safe for apprentice consumption."""
-    return knowledge_service.list_apprentice_guides(
-        db,
-        trade_id=trade_id,
-        include_demo=include_demo,
-    )
+    """Return ONLY verified approved knowledge guides safe for apprentice consumption."""
+    return knowledge_service.list_apprentice_guides(db, trade_id=trade_id)
 
 
 @router.get(

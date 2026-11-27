@@ -583,6 +583,7 @@ def _extract_from_statement(
     confidence: Dict[str, float],
     *,
     is_initial: bool = False,
+    target_field: str = "",
 ) -> None:
     cleaned = _normalize(text)
     if not cleaned:
@@ -600,7 +601,12 @@ def _extract_from_statement(
 
         matched_locs = [loc for loc in _ELEC_LOCATIONS if loc in lower]
         if matched_locs:
-            _add_fact(known, confidence, "circuit_location", ", ".join(matched_locs), 0.85)
+            existing_loc = str(known.get("circuit_location") or "").strip()
+            parts = [p.strip() for p in existing_loc.split(",") if p.strip()]
+            for loc in matched_locs:
+                if loc not in parts:
+                    parts.append(loc)
+            _add_fact(known, confidence, "circuit_location", ", ".join(parts), 0.85)
 
         matched_symptoms = [sym for sym in _ELEC_SYMPTOMS if sym in lower]
         if matched_symptoms:
@@ -625,7 +631,10 @@ def _extract_from_statement(
 
         if is_hypothesis:
             _add_fact(known, confidence, "suspected_causes", [cleaned], 0.6)
-        elif any(m in lower for m in _CONFIRMED_MARKERS):
+        elif (
+            target_field not in ("diagnostic_observations", "previous_observations", "possible_causes", "suspected_causes")
+            and any(m in lower for m in _CONFIRMED_MARKERS)
+        ):
             _add_fact(known, confidence, "confirmed_findings", [cleaned], 0.85)
     else:
         if is_initial and "problem_description" not in known:
@@ -637,7 +646,12 @@ def _extract_from_statement(
 
         matched_locs = [loc for loc in _BIKE_LOCATIONS if loc in lower]
         if matched_locs:
-            _add_fact(known, confidence, "problem_location", ", ".join(matched_locs), 0.88)
+            existing_loc = str(known.get("problem_location") or "").strip()
+            parts = [p.strip() for p in existing_loc.split(",") if p.strip()]
+            for loc in matched_locs:
+                if loc not in parts:
+                    parts.append(loc)
+            _add_fact(known, confidence, "problem_location", ", ".join(parts), 0.88)
 
         matched_symptoms = [sym for sym in _BIKE_SYMPTOMS if sym in lower]
         if matched_symptoms:
@@ -668,7 +682,10 @@ def _extract_from_statement(
 
         if is_hypothesis:
             _add_fact(known, confidence, "possible_causes", [cleaned], 0.6)
-        elif any(m in lower for m in _CONFIRMED_MARKERS):
+        elif (
+            target_field not in ("diagnostic_observations", "previous_observations", "possible_causes", "suspected_causes")
+            and any(m in lower for m in _CONFIRMED_MARKERS)
+        ):
             _add_fact(known, confidence, "confirmed_findings", [cleaned], 0.85)
 
 
@@ -914,7 +931,9 @@ def evaluate_adaptive_interview_state(
                 _add_fact(known_facts, confidence, base_key, ans_text, 0.9)
 
         # Extract secondary facts embedded in the answer
-        _extract_from_statement(trade_slug, ans_text, known_facts, confidence, is_initial=False)
+        _extract_from_statement(
+            trade_slug, ans_text, known_facts, confidence, is_initial=False, target_field=base_key
+        )
 
     # Include explicit revision records if persisted separately
     if answer_revisions:
