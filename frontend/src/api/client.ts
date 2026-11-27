@@ -278,6 +278,48 @@ export interface GuideApprovalLog {
   created_at: string;
 }
 
+export interface ApprenticeAnswerSource {
+  guide_id: number;
+  revision_id: number;
+  revision_number: number;
+  approval_status: string;
+  title: string;
+  trade_name: string;
+  author_name: string;
+  workshop_name: string;
+  reviewer_name: string;
+  approved_at: string | null;
+  relevance_score: number;
+  matched_terms: string[];
+  problem_description: string;
+  equipment_details: string;
+  circuit_or_location: string;
+  conditions: string;
+  symptoms: string[];
+  diagnostic_observations: string[];
+  diagnostic_history: string[];
+  possible_causes: string[];
+  confirmed_findings: string[];
+  tools_required: string[];
+  steps: GuideStep[];
+  safety_warnings: string[];
+  verification_notes: string;
+  missing_details: string[];
+}
+
+export interface ApprenticeAssistantAnswer {
+  grounded: boolean;
+  is_refusal: boolean;
+  transparent_notice: string;
+  refusal_message: string;
+  direct_answer: string;
+  electrical_safety_warning: string;
+  critical_hazards: string[];
+  language_note: string;
+  missing_details: string[];
+  sources: ApprenticeAnswerSource[];
+}
+
 export interface ApprenticeQueryRecord {
   id: number;
   apprentice_worker_id: number | null;
@@ -285,7 +327,11 @@ export interface ApprenticeQueryRecord {
   language_code: string;
   query_text: string;
   matched_guide_id: number | null;
+  retrieved_guide_ids?: number[];
+  retrieved_revision_ids?: number[];
+  is_refusal?: boolean;
   response_summary: string;
+  structured_answer?: ApprenticeAssistantAnswer | null;
   created_at: string;
 }
 

@@ -21,7 +21,9 @@ from app.models.knowledge import (
 from app.models.trade import Language, TradeCategory
 from app.models.worker import WorkerProfile
 from app.schemas.knowledge import (
+    ApprenticeAssistantAnswerRead,
     ApprenticeQueryCreate,
+    ApprenticeQueryRead,
     GuideApprovalLogRead,
     GuideRevisionRead,
     GuideStatusTransition,
@@ -30,6 +32,9 @@ from app.schemas.knowledge import (
     KnowledgeGuideRead,
     KnowledgeGuideUpdate,
 )
+from app.services.assistant.responder import build_assistant_response
+from app.services.assistant.retrieval import retrieve_approved_guides
+from app.services.assistant.safety import evaluate_query_safety
 
 ALLOWED_STATUS_TRANSITIONS: Dict[str, Set[str]] = {
     "draft": {"pending_review", "archived"},
@@ -771,23 +776,65 @@ def list_guide_pdfs(db: Session, guide_id: int) -> List[PdfDocument]:
     )
 
 
+def serialize_apprentice_query(record: ApprenticeQuery) -> ApprenticeQueryRead:
+    """Serialize an apprentice query record along with parsed grounded answer payload."""
+    retrieved_guide_ids: List[int] = []
+    retrieved_revision_ids: List[int] = []
+    try:
+        parsed_gids = json.loads(record.retrieved_guide_ids_json or "[]")
+        if isinstance(parsed_gids, list):
+            retrieved_guide_ids = [int(x) for x in parsed_gids]
+    except (json.JSONDecodeError, TypeError, ValueError):
+        pass
+    try:
+        parsed_rids = json.loads(record.retrieved_revision_ids_json or "[]")
+        if isinstance(parsed_rids, list):
+            retrieved_revision_ids = [int(x) for x in parsed_rids]
+    except (json.JSONDecodeError, TypeError, ValueError):
+        pass
+
+    structured: Optional[ApprenticeAssistantAnswerRead] = None
+    payload_dict = _parse_json_dict(record.answer_payload_json)
+    if payload_dict:
+        try:
+            structured = ApprenticeAssistantAnswerRead.model_validate(payload_dict)
+        except Exception:
+            structured = None
+
+    return ApprenticeQueryRead(
+        id=record.id,
+        apprentice_worker_id=record.apprentice_worker_id,
+        trade_id=record.trade_id,
+        language_code=record.language_code,
+        query_text=record.query_text,
+        matched_guide_id=record.matched_guide_id,
+        retrieved_guide_ids=retrieved_guide_ids,
+        retrieved_revision_ids=retrieved_revision_ids,
+        is_refusal=record.is_refusal,
+        response_summary=record.response_summary,
+        structured_answer=structured,
+        created_at=record.created_at,
+    )
+
+
 def list_apprentice_queries(
     db: Session,
     *,
     trade_id: Optional[int] = None,
     limit: int = 20,
-) -> List[ApprenticeQuery]:
+) -> List[ApprenticeQueryRead]:
     """Return recent apprentice queries for learning activity history."""
     stmt = select(ApprenticeQuery).order_by(ApprenticeQuery.id.desc()).limit(limit)
     if trade_id is not None:
         stmt = stmt.where(ApprenticeQuery.trade_id == trade_id)
-    return list(db.scalars(stmt).all())
+    records = list(db.scalars(stmt).all())
+    return [serialize_apprentice_query(r) for r in records]
 
 
 def record_apprentice_query(
     db: Session, payload: ApprenticeQueryCreate
-) -> ApprenticeQuery:
-    """Persist an apprentice query and match exclusively verified approved guides."""
+) -> ApprenticeQueryRead:
+    """Persist an apprentice query and build an answer strictly from verified approved guides."""
     trade: Optional[TradeCategory] = None
     if payload.apprentice_worker_id is not None:
         if db.get(WorkerProfile, payload.apprentice_worker_id) is None:
@@ -799,78 +846,46 @@ def record_apprentice_query(
     if db.get(Language, payload.language_code) is None:
         raise NotFoundError(f"Language '{payload.language_code}' is not supported.")
 
-    stmt = (
-        select(KnowledgeGuide)
-        .where(
-            KnowledgeGuide.is_demo.is_(False),
-            KnowledgeGuide.origin_type == "verified_capture",
-            KnowledgeGuide.status != "archived",
-            KnowledgeGuide.approved_revision_number.is_not(None),
-        )
-        .options(selectinload(KnowledgeGuide.revisions))
+    hits = retrieve_approved_guides(
+        db,
+        query_text=payload.query_text,
+        trade_id=payload.trade_id,
+        max_results=3,
     )
-    if payload.trade_id is not None:
-        stmt = stmt.where(KnowledgeGuide.trade_id == payload.trade_id)
+    retrieved_warnings: List[str] = []
+    for hit in hits:
+        retrieved_warnings.extend(hit.safety_warnings)
 
-    approved_guides = list(db.scalars(stmt).all())
-    query_tokens = {
-        tok for tok in re.findall(r"[a-z0-9]+", payload.query_text.lower()) if len(tok) >= 3
-    }
-
-    best_guide: Optional[KnowledgeGuide] = None
-    best_score = 0
-    for guide in approved_guides:
-        approved_rev = next(
-            (r for r in guide.revisions if r.revision_number == guide.approved_revision_number),
-            None,
-        )
-        if approved_rev is None:
-            continue
-        extra_text = (
-            f"{approved_rev.equipment_details} {approved_rev.circuit_or_location} "
-            f"{approved_rev.problem_description} {approved_rev.symptoms_json} "
-            f"{approved_rev.confirmed_findings_json}"
-        )
-        haystack = f"{approved_rev.title} {approved_rev.summary} {extra_text}".lower()
-        score = sum(1 for tok in query_tokens if tok in haystack)
-        if score > best_score:
-            best_score = score
-            best_guide = guide
-
-    if best_guide is not None:
-        approved_rev = next(
-            r for r in best_guide.revisions if r.revision_number == best_guide.approved_revision_number
-        )
-        summary = (
-            f"Matched verified approved guide '{approved_rev.title}' "
-            f"(origin: {best_guide.origin_type}, revision {best_guide.approved_revision_number})."
-        )
-    else:
-        if trade and trade.slug == "electrical-work":
-            summary = (
-                "No approved Electrical Work knowledge guide matches this question yet. "
-                "Refusal: do not improvise or work on energized circuits — isolate supply and consult a qualified senior electrician."
-            )
-        elif trade and trade.slug == "motorcycle-mechanics":
-            summary = (
-                "No approved Motorcycle Mechanics knowledge guide matches this question yet. "
-                "Refusal: do not guess repair tolerances — ask a master mechanic before proceeding."
-            )
-        else:
-            summary = (
-                "No approved knowledge guide matches this question yet. "
-                "Refusal: unverified repair advice cannot be generated."
-            )
+    trade_slug = trade.slug if trade else (
+        hits[0].guide.trade.slug if hits and hits[0].guide.trade else None
+    )
+    safety = evaluate_query_safety(
+        query_text=payload.query_text,
+        trade_slug=trade_slug,
+        retrieved_safety_warnings=retrieved_warnings,
+    )
+    answer = build_assistant_response(
+        query_text=payload.query_text.strip(),
+        language_code=payload.language_code,
+        trade=trade,
+        hits=hits,
+        safety=safety,
+    )
+    answer_dict = answer.to_dict()
 
     record = ApprenticeQuery(
         apprentice_worker_id=payload.apprentice_worker_id,
         trade_id=payload.trade_id,
         language_code=payload.language_code,
         query_text=payload.query_text.strip(),
-        matched_guide_id=best_guide.id if best_guide else None,
-        response_summary=summary,
+        matched_guide_id=answer.retrieved_guide_ids[0] if answer.retrieved_guide_ids else None,
+        retrieved_guide_ids_json=json.dumps(answer.retrieved_guide_ids),
+        retrieved_revision_ids_json=json.dumps(answer.retrieved_revision_ids),
+        answer_payload_json=json.dumps(answer_dict),
+        response_summary=answer.response_summary,
+        is_refusal=answer.is_refusal,
     )
     db.add(record)
     db.flush()
     db.refresh(record)
-    return record
+    return serialize_apprentice_query(record)

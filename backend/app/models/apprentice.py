@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -33,7 +33,11 @@ class ApprenticeQuery(Base):
     matched_guide_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("knowledge_guides.id", ondelete="SET NULL"), nullable=True
     )
+    retrieved_guide_ids_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    retrieved_revision_ids_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    answer_payload_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     response_summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    is_refusal: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     apprentice_worker = relationship("WorkerProfile")

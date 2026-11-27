@@ -217,8 +217,54 @@ class ApprenticeQueryCreate(ApiSchema):
     query_text: str = Field(min_length=2, max_length=1000)
 
 
+class ApprenticeAnswerSourceRead(ApiSchema):
+    """Attributed approved guide source included inside an apprentice assistant response."""
+
+    guide_id: int
+    revision_id: int
+    revision_number: int
+    approval_status: str = "approved"
+    title: str
+    trade_name: str
+    author_name: str
+    workshop_name: str
+    reviewer_name: str = ""
+    approved_at: Optional[str] = None
+    relevance_score: float = 0.0
+    matched_terms: List[str] = Field(default_factory=list)
+    problem_description: str = ""
+    equipment_details: str = ""
+    circuit_or_location: str = ""
+    conditions: str = ""
+    symptoms: List[str] = Field(default_factory=list)
+    diagnostic_observations: List[str] = Field(default_factory=list)
+    diagnostic_history: List[str] = Field(default_factory=list)
+    possible_causes: List[str] = Field(default_factory=list)
+    confirmed_findings: List[str] = Field(default_factory=list)
+    tools_required: List[str] = Field(default_factory=list)
+    steps: List[GuideStep] = Field(default_factory=list)
+    safety_warnings: List[str] = Field(default_factory=list)
+    verification_notes: str = ""
+    missing_details: List[str] = Field(default_factory=list)
+
+
+class ApprenticeAssistantAnswerRead(ApiSchema):
+    """Grounded deterministic answer payload derived strictly from approved revisions."""
+
+    grounded: bool
+    is_refusal: bool
+    transparent_notice: str
+    refusal_message: str = ""
+    direct_answer: str
+    electrical_safety_warning: str = ""
+    critical_hazards: List[str] = Field(default_factory=list)
+    language_note: str = ""
+    missing_details: List[str] = Field(default_factory=list)
+    sources: List[ApprenticeAnswerSourceRead] = Field(default_factory=list)
+
+
 class ApprenticeQueryRead(ApiSchema):
-    """Serialized apprentice query and matched approved guide ID (if any)."""
+    """Serialized apprentice query, grounded answer payload, and attribution metadata."""
 
     id: int
     apprentice_worker_id: Optional[int]
@@ -226,5 +272,9 @@ class ApprenticeQueryRead(ApiSchema):
     language_code: str
     query_text: str
     matched_guide_id: Optional[int]
+    retrieved_guide_ids: List[int] = Field(default_factory=list)
+    retrieved_revision_ids: List[int] = Field(default_factory=list)
+    is_refusal: bool = False
     response_summary: str
+    structured_answer: Optional[ApprenticeAssistantAnswerRead] = None
     created_at: datetime

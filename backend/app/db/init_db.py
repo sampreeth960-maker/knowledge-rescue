@@ -480,6 +480,12 @@ def _apply_sqlite_migrations(manager: DatabaseManager) -> None:
             ("document_type", "VARCHAR(48) NOT NULL DEFAULT 'motorcycle_guide'"),
             ("generation_status", "VARCHAR(24) NOT NULL DEFAULT 'completed'"),
         ],
+        "apprentice_queries": [
+            ("retrieved_guide_ids_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("retrieved_revision_ids_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("answer_payload_json", "TEXT NOT NULL DEFAULT '{}'"),
+            ("is_refusal", "BOOLEAN NOT NULL DEFAULT 0"),
+        ],
     }
 
     with manager.engine.begin() as conn:

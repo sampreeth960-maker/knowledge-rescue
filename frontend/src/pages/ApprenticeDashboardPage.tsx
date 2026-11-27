@@ -207,8 +207,27 @@ export function ApprenticeDashboardPage() {
                   key={item.id}
                   className="rounded-lg border border-[#E7E5DF] bg-[#F7F6F2] p-3"
                 >
-                  <div className="font-semibold text-[#172536]">&ldquo;{item.query_text}&rdquo;</div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-semibold text-[#172536]">&ldquo;{item.query_text}&rdquo;</div>
+                    <span
+                      className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                        item.is_refusal || item.matched_guide_id === null
+                          ? "bg-amber-100 text-amber-900"
+                          : "bg-[#758777]/20 text-[#374B39]"
+                      }`}
+                    >
+                      {item.is_refusal || item.matched_guide_id === null ? "Refused" : "Approved Match"}
+                    </span>
+                  </div>
                   <div className="mt-1 text-[#777B80]">{item.response_summary}</div>
+                  {item.matched_guide_id !== null && (
+                    <Link
+                      to={`/master/guide/${item.matched_guide_id}`}
+                      className="mt-1.5 inline-block font-semibold text-[#416B8A] hover:underline"
+                    >
+                      Open Matched Guide →
+                    </Link>
+                  )}
                 </li>
               ))}
             </ul>
