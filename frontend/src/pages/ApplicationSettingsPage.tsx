@@ -4,6 +4,8 @@ import { apiClient } from "../api/client";
 import { AppShell } from "../components/AppShell";
 import { useAppContext } from "../context/AppContext";
 import { detectBrowserSpeechCapabilities } from "../utils/speechSupport";
+import { LANGUAGE_CAPABILITIES } from "../utils/tradeTerminology";
+import { findVoiceForLocale, getAvailableDeviceVoices } from "../utils/voiceEngine";
 
 export function ApplicationSettingsPage() {
   const {
@@ -17,6 +19,7 @@ export function ApplicationSettingsPage() {
   } = useAppContext();
 
   const speechCaps = detectBrowserSpeechCapabilities();
+  const deviceVoices = getAvailableDeviceVoices();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
@@ -108,10 +111,16 @@ export function ApplicationSettingsPage() {
             <div className="flex justify-between">
               <dt className="text-[#777B80]">MediaRecorder Microphone</dt>
               <dd className="font-semibold text-[#172536]">
-                {speechCaps.hasMediaRecorder ? "Available (Phase 3 upload pending)" : "Unavailable"}
+                {speechCaps.hasMediaRecorder ? "Available" : "Unavailable"}
               </dd>
             </div>
           </dl>
+          <div className="mt-4 border-t border-[#E7E5DF] pt-3 text-xs text-[#777B80]">
+            Installed TTS voices detected:{" "}
+            {LANGUAGE_CAPABILITIES.filter((l) => findVoiceForLocale(deviceVoices, l.locale))
+              .map((l) => l.locale)
+              .join(", ") || "None detected in this browser"}
+          </div>
         </section>
       </div>
 

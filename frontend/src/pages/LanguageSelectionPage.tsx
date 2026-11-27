@@ -1,7 +1,13 @@
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AppShell } from "../components/AppShell";
 import { useAppContext } from "../context/AppContext";
 import { LANGUAGE_CAPABILITIES } from "../utils/tradeTerminology";
+import {
+  findVoiceForLocale,
+  getAvailableDeviceVoices,
+  isSpeechSynthesisSupported,
+} from "../utils/voiceEngine";
 
 export function LanguageSelectionPage() {
   const navigate = useNavigate();
@@ -12,10 +18,25 @@ export function LanguageSelectionPage() {
     setNotification,
   } = useAppContext();
 
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() =>
+    getAvailableDeviceVoices()
+  );
+
+  useEffect(() => {
+    if (!isSpeechSynthesisSupported()) return;
+    const refresh = () => setVoices(getAvailableDeviceVoices());
+    refresh();
+    const synth = window.speechSynthesis;
+    synth?.addEventListener?.("voiceschanged", refresh);
+    return () => {
+      synth?.removeEventListener?.("voiceschanged", refresh);
+    };
+  }, []);
+
   return (
     <AppShell
       title="Language Selection & Capability Transparency"
-      subtitle="Select the capture and guide language. Capability badges reflect verified Phase 2 support without overclaiming automated translation."
+      subtitle="Select the capture and guide language. Browser voice availability is inspected live on this device without overclaiming."
       breadcrumbs={[
         { label: "Overview", to: "/" },
         { label: "Trade", to: "/trade" },
@@ -23,15 +44,17 @@ export function LanguageSelectionPage() {
       ]}
     >
       <div className="rounded-xl border border-[#416B8A]/30 bg-white p-4 text-sm text-[#172536]">
-        <strong>Honest Language Support Notice:</strong> Primary languages offer full script
-        rendering and verified local capture workflows. Partial languages support Unicode text
-        capture, storage, and attribution, while navigation menus remain in English and cloud
-        translation is disabled unless explicitly configured.
+        <strong>Honest Language &amp; Voice Policy:</strong> Missing language voices are never
+        silently replaced with English playback. If your browser/OS lacks a voice for a chosen
+        locale (such as <code>te-IN</code> or <code>ml-IN</code>), text capture and typed fallback
+        remain fully functional.
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {LANGUAGE_CAPABILITIES.map((lang) => {
           const isSelected = selectedLanguageCode === lang.code;
+          const deviceVoice = findVoiceForLocale(voices, lang.locale);
+
           return (
             <div
               key={lang.code}
@@ -52,7 +75,7 @@ export function LanguageSelectionPage() {
                         lang.code === "te" ? "telugu-text" : ""
                       }`}
                     >
-                      {lang.nativeName}
+                      {lang.nativeName} · <code className="text-xs">{lang.locale}</code>
                     </div>
                   </div>
                   <span
@@ -76,6 +99,14 @@ export function LanguageSelectionPage() {
 
                 <dl className="mt-3 space-y-1.5 text-xs text-[#777B80]">
                   <div>
+                    <dt className="font-semibold text-[#172536]">Device Browser Voice:</dt>
+                    <dd>
+                      {deviceVoice
+                        ? `Available (${deviceVoice.name})`
+                        : `Not detected on this device for ${lang.locale}`}
+                    </dd>
+                  </div>
+                  <div>
                     <dt className="font-semibold text-[#172536]">UI Labels:</dt>
                     <dd>{lang.uiCopyStatus}</dd>
                   </div>
@@ -94,7 +125,9 @@ export function LanguageSelectionPage() {
                 type="button"
                 onClick={() => {
                   setSelectedLanguageCode(lang.code);
-                  setNotification(`Active language set to ${lang.name} (${lang.nativeName}).`);
+                  setNotification(
+                    `Active language set to ${lang.name} (${lang.nativeName}, ${lang.locale}).`
+                  );
                 }}
                 className={`mt-4 w-full rounded-lg px-4 py-2 text-sm font-semibold transition ${
                   isSelected

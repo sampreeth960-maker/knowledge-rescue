@@ -3,8 +3,9 @@ import { useNavigate } from "react-router-dom";
 import { apiClient } from "../api/client";
 import { AppShell } from "../components/AppShell";
 import { ElectricalSafetyAlert } from "../components/StatusBadges";
+import { SpeechRecognitionPanel } from "../components/VoiceControls";
 import { useAppContext } from "../context/AppContext";
-import { detectBrowserSpeechCapabilities } from "../utils/speechSupport";
+import { useSpeechRecognition } from "../hooks/useSpeechRecognition";
 import { getTradeTerminology, LANGUAGE_CAPABILITIES } from "../utils/tradeTerminology";
 
 export function NewRecordingPage() {
@@ -21,78 +22,19 @@ export function NewRecordingPage() {
     setNotification,
   } = useAppContext();
 
-  const speechCaps = detectBrowserSpeechCapabilities();
   const [tradeSlug, setTradeSlug] = useState(activeTrade?.slug ?? "motorcycle-mechanics");
   const terminology = getTradeTerminology(tradeSlug);
 
   const [topic, setTopic] = useState("");
   const [equipment, setEquipment] = useState("");
-  const [initialProblem, setInitialProblem] = useState("");
-  const [captureMode, setCaptureMode] = useState<"voice_local" | "text_fallback">(
-    speechCaps.hasSpeechRecognition ? "voice_local" : "text_fallback"
-  );
-  const [voiceMessage, setVoiceMessage] = useState<string | null>(null);
-  const [transcriptConfirmed, setTranscriptConfirmed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const recognition = useSpeechRecognition({
+    languageCode: selectedLanguageCode,
+  });
+
   const selectedTradeObj = trades.find((t) => t.slug === tradeSlug) ?? activeTrade;
-
-  const handleVoiceCheck = () => {
-    if (!speechCaps.hasSpeechRecognition) {
-      setCaptureMode("text_fallback");
-      setVoiceMessage(
-        "Browser speech-to-text (Web Speech API) is not available in this browser environment. Typed input fallback is active — no fake recording was created."
-      );
-      return;
-    }
-
-    const SpeechCtor =
-      (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
-        .SpeechRecognition ||
-      (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
-
-    if (!SpeechCtor) {
-      setCaptureMode("text_fallback");
-      setVoiceMessage("Speech recognition is unavailable. Use typed input fallback below.");
-      return;
-    }
-
-    try {
-      const recognition = new SpeechCtor() as {
-        lang: string;
-        interimResults: boolean;
-        onresult: (event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-        onerror: () => void;
-        start: () => void;
-      };
-      recognition.lang =
-        selectedLanguageCode === "te"
-          ? "te-IN"
-          : selectedLanguageCode === "hi"
-            ? "hi-IN"
-            : "en-IN";
-      recognition.interimResults = false;
-      recognition.onresult = (event) => {
-        const spoken = event.results?.[0]?.[0]?.transcript;
-        if (spoken) {
-          setInitialProblem((prev) => (prev ? `${prev} ${spoken}` : spoken));
-          setVoiceMessage("Captured spoken phrase into problem description. Review and confirm below.");
-        }
-      };
-      recognition.onerror = () => {
-        setCaptureMode("text_fallback");
-        setVoiceMessage(
-          "Microphone permission or browser speech recognition did not succeed. Typed fallback remains ready."
-        );
-      };
-      recognition.start();
-      setVoiceMessage("Listening via browser speech recognition...");
-    } catch {
-      setCaptureMode("text_fallback");
-      setVoiceMessage("Could not start browser speech capture. Use typed fallback below.");
-    }
-  };
 
   const handleStartInterview = async (e: FormEvent) => {
     e.preventDefault();
@@ -102,11 +44,12 @@ export function NewRecordingPage() {
       setError("Please enter a concise guide/issue title (at least 3 characters).");
       return;
     }
-    if (initialProblem.trim().length < 5) {
+    const problemText = recognition.finalTranscript.trim();
+    if (problemText.length < 5) {
       setError("Please provide an initial problem description before starting the interview.");
       return;
     }
-    if (!transcriptConfirmed) {
+    if (!recognition.isConfirmed) {
       setError("Please confirm the initial problem transcript statement before continuing.");
       return;
     }
@@ -117,6 +60,10 @@ export function NewRecordingPage() {
       return;
     }
 
+    if (recognition.status === "listening") {
+      recognition.stop();
+    }
+
     setSubmitting(true);
     try {
       const created = await apiClient.createInterview({
@@ -125,8 +72,11 @@ export function NewRecordingPage() {
         language_code: selectedLanguageCode,
         topic: topic.trim(),
         equipment_or_vehicle: equipment.trim(),
-        initial_problem: initialProblem.trim(),
-        capture_mode: captureMode,
+        initial_problem: problemText,
+        capture_mode:
+          recognition.isSupported && recognition.permissionState === "granted"
+            ? "voice_local"
+            : "text_fallback",
         is_demo: false,
       });
       setSelectedTradeSlug(tradeSlug);
@@ -143,7 +93,7 @@ export function NewRecordingPage() {
   return (
     <AppShell
       title="New Knowledge Recording"
-      subtitle="Configure trade context, language, equipment details, and initial problem capture before starting the structured interview."
+      subtitle="Capture initial problem details by microphone (Web Speech API) or typed fallback in your selected language."
       breadcrumbs={[
         { label: "Overview", to: "/" },
         { label: "Master", to: "/master" },
@@ -151,7 +101,7 @@ export function NewRecordingPage() {
       ]}
     >
       <ElectricalSafetyAlert
-        texts={[topic, equipment, initialProblem]}
+        texts={[topic, equipment, recognition.finalTranscript]}
         isElectrician={terminology.isElectrician}
       />
 
@@ -198,7 +148,7 @@ export function NewRecordingPage() {
             >
               {LANGUAGE_CAPABILITIES.map((l) => (
                 <option key={l.code} value={l.code}>
-                  {l.name} ({l.nativeName})
+                  {l.name} ({l.nativeName}) — {l.locale}
                 </option>
               ))}
             </select>
@@ -240,60 +190,12 @@ export function NewRecordingPage() {
           </div>
         </div>
 
-        <div className="rounded-xl border border-[#E7E5DF] bg-[#F7F6F2] p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="font-heading text-sm font-bold text-[#172536]">
-                Voice Recording Entry Point
-              </h2>
-              <p className="mt-0.5 text-xs text-[#777B80]">
-                {speechCaps.hasSpeechRecognition
-                  ? "Browser speech recognition detected. Speak or use typed fallback below."
-                  : "Full backend speech-recognition pipeline is deferred to Phase 3; typed input fallback is active."}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleVoiceCheck}
-              className="rounded-lg border border-[#416B8A] bg-white px-4 py-2 text-xs font-semibold text-[#416B8A] hover:bg-[#416B8A]/10"
-            >
-              {speechCaps.hasSpeechRecognition ? "Start Voice Input" : "Check Voice Capability"}
-            </button>
-          </div>
-          {voiceMessage && (
-            <p role="status" className="mt-3 rounded-lg border border-[#E7E5DF] bg-white p-2.5 text-xs text-[#172536]">
-              {voiceMessage}
-            </p>
-          )}
-        </div>
-
-        <div>
-          <label htmlFor="rec-problem" className="block text-xs font-semibold text-[#172536]">
-            {terminology.problemLabel} (Typed Input Fallback / Transcript Confirmation) *
-          </label>
-          <textarea
-            id="rec-problem"
-            rows={4}
-            required
-            value={initialProblem}
-            onChange={(e) => setInitialProblem(e.target.value)}
-            placeholder="Describe what the worker observes first before opening tools..."
-            className="mt-1 w-full rounded-lg border border-[#E7E5DF] px-3 py-2 text-sm"
-          />
-        </div>
-
-        <label className="flex items-start gap-2.5 text-sm text-[#172536]">
-          <input
-            type="checkbox"
-            checked={transcriptConfirmed}
-            onChange={(e) => setTranscriptConfirmed(e.target.checked)}
-            className="mt-1 h-4 w-4 rounded border-[#E7E5DF]"
-          />
-          <span>
-            I confirm this initial problem statement accurately reflects the worker&apos;s own
-            description.
-          </span>
-        </label>
+        <SpeechRecognitionPanel
+          title={`${terminology.problemLabel} — Voice Capture & Typed Fallback`}
+          recognition={recognition}
+          placeholder="Describe what the worker observes first before opening tools..."
+          confirmLabel="I confirm this initial problem transcript accurately reflects the worker's description."
+        />
 
         <div className="flex flex-wrap gap-3">
           <button

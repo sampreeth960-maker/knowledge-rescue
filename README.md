@@ -72,7 +72,17 @@ cd frontend
 npm run build
 ```
 
-## Prototype Security Limitations (Phase 1)
+## Manual Real-Device Chrome Voice Verification (Phase 3)
+
+1. Start backend (`uvicorn app.main:app --port 8000`) and frontend (`npm run dev` on `http://localhost:5173`), or run `docker compose up --build` (`http://localhost:8080`).
+2. Open Google Chrome (with microphone attached) and visit `/settings/voice` to inspect detected OS voices across `te-IN`, `en-IN`, `hi-IN`, `ta-IN`, `kn-IN`, and `ml-IN`.
+3. Select a language without an installed OS voice (for example `te-IN` on desktop Windows if Telugu TTS is not installed) and click **Preview Master Voice** — verify the UI reports the missing voice honestly and does **not** silently fall back to English.
+4. Switch to English (`en-IN`) or an installed voice, start **Preview Master Voice** (`0.95x`) and **Preview Apprentice Voice** (`0.85x`), and verify Pause, Resume, Stop, and Replay controls.
+5. Open `/master/interview`, click **Speak Question**, and while audio is playing click **Start Microphone** — confirm browser prompts for microphone permission, TTS stops immediately upon mic activation, live interim text appears as you speak, and no duplicate final phrases are appended.
+6. Test `/apprentice/assistant` on both Motorcycle Mechanics and Electrical Work: dictate or type an unmatched electrical question and confirm the trade-aware safety refusal appears and speaks at `0.85x`.
+7. Resize Chrome DevTools viewport to mobile (`390x844`) and confirm the navigation drawer, voice controls, and typed fallback remain usable without horizontal overflow.
+
+## Prototype Security Limitations (Phase 1–3)
 
 - User authentication and role-based authorization tokens are not yet implemented; Phase 1 provides structural separation between author/review routes and apprentice routes without login enforcement.
 - Local SQLite is intended for single-node pilot deployment; concurrent multi-writer production scaling will require PostgreSQL migration in a future phase.

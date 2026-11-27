@@ -3,14 +3,25 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { apiClient, InterviewQAEntry, InterviewSession } from "../api/client";
 import { AppShell } from "../components/AppShell";
 import { ElectricalSafetyAlert } from "../components/StatusBadges";
+import {
+  SpeechRecognitionPanel,
+  SpeechSynthesisControls,
+} from "../components/VoiceControls";
 import { useAppContext } from "../context/AppContext";
-import { detectBrowserSpeechCapabilities, speakPromptText } from "../utils/speechSupport";
+import { useSpeechRecognition } from "../hooks/useSpeechRecognition";
+import { useSpeechSynthesis } from "../hooks/useSpeechSynthesis";
 import { getTradeTerminology } from "../utils/tradeTerminology";
 
 export function InterviewPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { activeSessionId, setActiveSessionId, voiceSettings, setNotification } = useAppContext();
+  const {
+    activeSessionId,
+    setActiveSessionId,
+    voiceSettings,
+    selectedLanguageCode,
+    setNotification,
+  } = useAppContext();
 
   const paramId = Number(searchParams.get("sessionId") || 0);
   const resolvedSessionId = paramId || activeSessionId;
@@ -18,14 +29,24 @@ export function InterviewPage() {
   const [session, setSession] = useState<InterviewSession | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [answerDraft, setAnswerDraft] = useState("");
-  const [speechNotice, setSpeechNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const [editingQaId, setEditingQaId] = useState<number | null>(null);
   const [editingAnswer, setEditingAnswer] = useState("");
 
-  const speechCaps = detectBrowserSpeechCapabilities();
+  const activeLangCode = session?.language_code ?? selectedLanguageCode;
+
+  const synthesis = useSpeechSynthesis({
+    languageCode: activeLangCode,
+    rate: voiceSettings.masterSpeed,
+    pitch: voiceSettings.masterPitch,
+    preferredVoiceURI: voiceSettings.preferredVoiceURI,
+  });
+
+  const recognition = useSpeechRecognition({
+    languageCode: activeLangCode,
+    onBeforeStart: synthesis.stop,
+  });
 
   useEffect(() => {
     let mounted = true;
@@ -126,6 +147,9 @@ export function InterviewPage() {
 
   const submitTurn = async (text: string, statusTag: "answered" | "skipped" | "unknown") => {
     setError(null);
+    if (recognition.status === "listening") {
+      recognition.stop();
+    }
     setSubmitting(true);
     try {
       const updated = await apiClient.appendInterviewQA(session.id, {
@@ -136,7 +160,7 @@ export function InterviewPage() {
         is_skipped: statusTag === "skipped",
       });
       setSession(updated);
-      setAnswerDraft("");
+      recognition.clearTranscript();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save answer.");
     } finally {
@@ -162,6 +186,10 @@ export function InterviewPage() {
   };
 
   const handleFinishToTranscript = async () => {
+    synthesis.stop();
+    if (recognition.status === "listening") {
+      recognition.stop();
+    }
     setSubmitting(true);
     try {
       if (session.status === "in_progress") {
@@ -186,8 +214,8 @@ export function InterviewPage() {
       ]}
     >
       <div className="rounded-xl border border-[#416B8A]/30 bg-white px-4 py-3 text-xs text-[#172536]">
-        <strong>Basic Structured Interview Flow (Phase 2):</strong> Questions follow the deterministic{" "}
-        <code>trade_categories</code> prompt sequence from the backend. Adaptive follow-up intelligence is deferred to Phase 4.
+        <strong>Basic Structured Interview Flow (Phase 2/3):</strong> Questions follow the deterministic{" "}
+        <code>trade_categories</code> prompt sequence with Web Speech voice capture &amp; playback. Adaptive interview intelligence is deferred to Phase 4.
       </div>
 
       <ElectricalSafetyAlert
@@ -203,7 +231,7 @@ export function InterviewPage() {
 
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="space-y-6 lg:col-span-7">
-          <section className="rounded-xl border border-[#E7E5DF] bg-white p-6 shadow-sm">
+          <section className="space-y-4 rounded-xl border border-[#E7E5DF] bg-white p-6 shadow-sm">
             <div className="flex items-center justify-between gap-2 text-xs text-[#777B80]">
               <span>
                 Question {Math.min(answeredCount + 1, Math.max(prompts.length, 1))} of{" "}
@@ -211,80 +239,39 @@ export function InterviewPage() {
               </span>
               <span>{progressPct}% captured</span>
             </div>
-            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#F7F6F2]">
+            <div className="h-2 w-full overflow-hidden rounded-full bg-[#F7F6F2]">
               <div
                 className="h-full rounded-full bg-[#416B8A] transition-all"
                 style={{ width: `${progressPct}%` }}
               />
             </div>
 
-            <h2 className="mt-5 font-heading text-xl font-bold text-[#172536]">
+            <h2 className="font-heading text-xl font-bold text-[#172536]">
               {currentPrompt}
             </h2>
 
-            <div className="mt-3 flex flex-wrap gap-2">
+            <SpeechSynthesisControls
+              personality="master"
+              synthesis={synthesis}
+              textToSpeak={currentPrompt}
+              speakLabel="Speak Question"
+            />
+
+            <SpeechRecognitionPanel
+              title="Worker Answer Capture (Microphone or Typed Fallback)"
+              recognition={recognition}
+              placeholder="Speak into microphone or type the master worker's explanation..."
+              showConfirmCheckbox={false}
+            />
+
+            <div className="flex flex-wrap gap-2.5">
               <button
                 type="button"
-                onClick={() => {
-                  const res = speakPromptText(currentPrompt, {
-                    langCode: session.language_code,
-                    rate: voiceSettings.masterSpeed,
-                    pitch: voiceSettings.pitch,
-                    voiceURI: voiceSettings.preferredVoiceURI,
-                  });
-                  setSpeechNotice(
-                    res.spoken
-                      ? "Replaying question via browser speech synthesis."
-                      : res.reason ?? "Speech replay unavailable."
-                  );
-                }}
-                className="rounded-lg border border-[#E7E5DF] bg-[#F7F6F2] px-3 py-1.5 text-xs font-semibold text-[#172536] hover:bg-[#E7E5DF]/60"
-              >
-                Repeat Question
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setSpeechNotice(
-                    speechCaps.hasSpeechRecognition
-                      ? "Use browser dictation or type the worker's response directly below."
-                      : "Browser speech recognition is not active here; typed input fallback is ready."
-                  )
-                }
-                className="rounded-lg border border-[#416B8A] bg-white px-3 py-1.5 text-xs font-semibold text-[#416B8A]"
-              >
-                Voice Input Status
-              </button>
-            </div>
-
-            {speechNotice && (
-              <p role="status" className="mt-2 text-xs text-[#416B8A]">
-                {speechNotice}
-              </p>
-            )}
-
-            <div className="mt-4">
-              <label htmlFor="interview-answer" className="block text-xs font-semibold text-[#172536]">
-                Worker Response (Text Fallback / Verified Capture)
-              </label>
-              <textarea
-                id="interview-answer"
-                rows={4}
-                value={answerDraft}
-                onChange={(e) => setAnswerDraft(e.target.value)}
-                placeholder="Type or dictate the master worker's explanation..."
-                className="mt-1 w-full rounded-lg border border-[#E7E5DF] px-3 py-2 text-sm"
-              />
-            </div>
-
-            <div className="mt-4 flex flex-wrap gap-2.5">
-              <button
-                type="button"
-                disabled={submitting || !answerDraft.trim()}
-                onClick={() => void submitTurn(answerDraft.trim(), "answered")}
+                disabled={submitting || !recognition.finalTranscript.trim()}
+                onClick={() => void submitTurn(recognition.finalTranscript.trim(), "answered")}
                 className="rounded-lg bg-[#172536] px-4 py-2 text-sm font-semibold text-white hover:bg-[#172536]/90 disabled:opacity-50"
               >
-                Save Answer &amp; Next
+                Confirm Answer &amp; Next
               </button>
               <button
                 type="button"

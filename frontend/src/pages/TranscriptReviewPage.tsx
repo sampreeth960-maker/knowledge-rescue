@@ -2,12 +2,14 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { apiClient, InterviewQAEntry, InterviewSession } from "../api/client";
 import { AppShell } from "../components/AppShell";
+import { SpeechSynthesisControls } from "../components/VoiceControls";
 import { useAppContext } from "../context/AppContext";
+import { useSpeechSynthesis } from "../hooks/useSpeechSynthesis";
 
 export function TranscriptReviewPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { activeSessionId, setNotification } = useAppContext();
+  const { activeSessionId, voiceSettings, selectedLanguageCode, setNotification } = useAppContext();
 
   const paramId = Number(searchParams.get("sessionId") || 0);
   const sessionId = paramId || activeSessionId;
@@ -18,6 +20,13 @@ export function TranscriptReviewPage() {
   const [editingEntry, setEditingEntry] = useState<InterviewQAEntry | null>(null);
   const [editValue, setEditValue] = useState("");
   const [generating, setGenerating] = useState(false);
+
+  const synthesis = useSpeechSynthesis({
+    languageCode: session?.language_code ?? selectedLanguageCode,
+    rate: voiceSettings.masterSpeed,
+    pitch: voiceSettings.masterPitch,
+    preferredVoiceURI: voiceSettings.preferredVoiceURI,
+  });
 
   useEffect(() => {
     let mounted = true;
@@ -230,6 +239,14 @@ export function TranscriptReviewPage() {
               <h3 className="font-heading text-sm font-bold text-[#172536]">
                 Raw Transcript Snapshot
               </h3>
+              <div className="mt-2">
+                <SpeechSynthesisControls
+                  personality="master"
+                  synthesis={synthesis}
+                  textToSpeak={session.transcript?.raw_text || ""}
+                  speakLabel="Listen to Transcript"
+                />
+              </div>
               <pre className="mt-2 max-h-72 overflow-y-auto whitespace-pre-wrap rounded-lg bg-[#F7F6F2] p-3 text-xs text-[#172536]">
                 {session.transcript?.raw_text || "No transcript text yet."}
               </pre>

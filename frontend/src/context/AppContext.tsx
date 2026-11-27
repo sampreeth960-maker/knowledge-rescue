@@ -21,13 +21,17 @@ export type AppRoleMode = "master" | "apprentice";
 export interface VoiceSettingsState {
   masterSpeed: number;
   apprenticeSpeed: number;
+  masterPitch: number;
+  apprenticePitch: number;
   pitch: number;
   preferredVoiceURI: string;
 }
 
 const DEFAULT_VOICE_SETTINGS: VoiceSettingsState = {
-  masterSpeed: 1.0,
-  apprenticeSpeed: 0.95,
+  masterSpeed: 0.95,
+  apprenticeSpeed: 0.85,
+  masterPitch: 0.95,
+  apprenticePitch: 1.05,
   pitch: 1.0,
   preferredVoiceURI: "",
 };

@@ -98,6 +98,7 @@ export function detectElectricalHazards(texts: string[]): string[] {
 
 export interface LanguageSupportInfo {
   code: string;
+  locale: string;
   name: string;
   nativeName: string;
   supportTier: "primary" | "partial";
@@ -110,62 +111,68 @@ export interface LanguageSupportInfo {
 export const LANGUAGE_CAPABILITIES: LanguageSupportInfo[] = [
   {
     code: "en",
+    locale: "en-IN",
     name: "English",
     nativeName: "English",
     supportTier: "primary",
     uiCopyStatus: "Full UI navigation, forms, and structured guide labels",
     captureStatus: "Local structured interview & text fallback verified",
-    speechNote: "Browser SpeechRecognition / speechSynthesis availability depends on local browser/OS",
+    speechNote: "Uses en-IN locale when browser speech recognition/synthesis is available",
     sampleGreeting: "Preserving hands-on workshop knowledge for the next generation.",
   },
   {
     code: "te",
+    locale: "te-IN",
     name: "Telugu",
     nativeName: "తెలుగు",
     supportTier: "primary",
     uiCopyStatus: "Primary pilot script support (Noto Sans Telugu) & core labels",
     captureStatus: "Unicode Telugu capture, editing, and guide storage verified",
-    speechNote: "Voice recognition/playback relies on browser speech engine; typed Telugu fallback always works",
+    speechNote: "Targets te-IN locale; device support varies. Typed Telugu fallback always works without switching silently to English.",
     sampleGreeting: "నైపుణ్య అనుభవాన్ని భద్రపరచడం, తదుపరి తరానికి అందించడం.",
   },
   {
     code: "hi",
+    locale: "hi-IN",
     name: "Hindi",
     nativeName: "हिन्दी",
     supportTier: "partial",
     uiCopyStatus: "Partial UI labels (Devanagari script supported across forms/guides)",
     captureStatus: "Local Unicode Hindi capture and transcript persistence supported",
-    speechNote: "No paid cloud ASR/translation key required; browser voice varies by device",
+    speechNote: "Targets hi-IN locale; requires browser/OS Hindi voice & speech support",
     sampleGreeting: "अनुभवी कारीगरों का व्यावहारिक ज्ञान सुरक्षित रखें।",
   },
   {
     code: "ta",
+    locale: "ta-IN",
     name: "Tamil",
     nativeName: "தமிழ்",
     supportTier: "partial",
     uiCopyStatus: "Configured metadata & Unicode Tamil script storage",
     captureStatus: "Text capture and guide attribution supported; UI remains mostly English",
-    speechNote: "Device browser speech support varies; automatic Tamil translation is not enabled in Phase 2",
+    speechNote: "Targets ta-IN locale; requires browser/OS Tamil voice & speech support",
     sampleGreeting: "அனுபவ அறிவை பாதுகாத்து அடுத்த தலைமுறைக்கு வழங்குவோம்.",
   },
   {
     code: "kn",
+    locale: "kn-IN",
     name: "Kannada",
     nativeName: "ಕನ್ನಡ",
     supportTier: "partial",
     uiCopyStatus: "Configured metadata & Unicode Kannada script storage",
     captureStatus: "Text capture and guide attribution supported; UI remains mostly English",
-    speechNote: "Device browser speech support varies; automatic Kannada translation is not enabled in Phase 2",
+    speechNote: "Targets kn-IN locale; requires browser/OS Kannada voice & speech support",
     sampleGreeting: "ಅನುಭವದ ಜ್ಞಾನವನ್ನು ಸಂರಕ್ಷಿಸಿ ಮುಂದಿನ ಪೀಳಿಗೆಗೆ ತಲುಪಿಸೋಣ.",
   },
   {
     code: "ml",
+    locale: "ml-IN",
     name: "Malayalam",
     nativeName: "മലയാളം",
     supportTier: "partial",
     uiCopyStatus: "Configured metadata & Unicode Malayalam script storage",
     captureStatus: "Text capture and guide attribution supported; UI remains mostly English",
-    speechNote: "Device browser speech support varies; automatic Malayalam translation is not enabled in Phase 2",
+    speechNote: "Targets ml-IN locale; requires browser/OS Malayalam voice & speech support",
     sampleGreeting: "അനുഭവജ്ഞാനം സംരക്ഷിച്ച് അടുത്ത തലമുറയ്ക്ക് കൈമാറാം.",
   },
 ];

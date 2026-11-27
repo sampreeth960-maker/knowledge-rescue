@@ -3,24 +3,44 @@ import { Link, useSearchParams } from "react-router-dom";
 import { apiClient, ApprenticeQueryRecord, KnowledgeGuide } from "../api/client";
 import { AppShell } from "../components/AppShell";
 import { ElectricalSafetyAlert, OriginBadge } from "../components/StatusBadges";
+import {
+  SpeechRecognitionPanel,
+  SpeechSynthesisControls,
+} from "../components/VoiceControls";
 import { useAppContext } from "../context/AppContext";
-import { detectBrowserSpeechCapabilities } from "../utils/speechSupport";
+import { useSpeechRecognition } from "../hooks/useSpeechRecognition";
+import { useSpeechSynthesis } from "../hooks/useSpeechSynthesis";
 import { getTradeTerminology } from "../utils/tradeTerminology";
 
 export function ApprenticeAssistantPage() {
   const [searchParams] = useSearchParams();
-  const { activeTrade, activeWorker, selectedLanguageCode, selectedTradeSlug } = useAppContext();
+  const {
+    activeTrade,
+    activeWorker,
+    selectedLanguageCode,
+    selectedTradeSlug,
+    voiceSettings,
+  } = useAppContext();
   const terminology = getTradeTerminology(selectedTradeSlug);
-  const speechCaps = detectBrowserSpeechCapabilities();
 
-  const [queryText, setQueryText] = useState(searchParams.get("q") ?? "");
-  const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
   const [queryRecord, setQueryRecord] = useState<ApprenticeQueryRecord | null>(null);
   const [matchedGuide, setMatchedGuide] = useState<KnowledgeGuide | null>(null);
   const [approvedGuides, setApprovedGuides] = useState<KnowledgeGuide[]>([]);
+
+  const synthesis = useSpeechSynthesis({
+    languageCode: selectedLanguageCode,
+    rate: voiceSettings.apprenticeSpeed,
+    pitch: voiceSettings.apprenticePitch,
+    preferredVoiceURI: voiceSettings.preferredVoiceURI,
+  });
+
+  const recognition = useSpeechRecognition({
+    languageCode: selectedLanguageCode,
+    initialText: searchParams.get("q") ?? "",
+    onBeforeStart: synthesis.stop,
+  });
 
   useEffect(() => {
     void apiClient
@@ -34,8 +54,12 @@ export function ApprenticeAssistantPage() {
   const runQuery = async (textToAsk: string) => {
     const cleaned = textToAsk.trim();
     if (cleaned.length < 2) {
-      setError("Please enter a question (at least 2 characters).");
+      setError("Please enter or dictate a question (at least 2 characters).");
       return;
+    }
+
+    if (recognition.status === "listening") {
+      recognition.stop();
     }
 
     setSubmitting(true);
@@ -63,32 +87,30 @@ export function ApprenticeAssistantPage() {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    void runQuery(queryText);
-  };
-
-  const handleVoiceQuestion = () => {
-    if (!speechCaps.hasSpeechRecognition) {
-      setVoiceStatus(
-        "Voice question recognition is unavailable in this browser. Type your question below."
-      );
-      return;
-    }
-    setVoiceStatus("Use browser microphone dictation or type your question in the input box.");
+    void runQuery(recognition.finalTranscript);
   };
 
   const activeRev = matchedGuide?.approved_revision ?? matchedGuide?.latest_revision ?? null;
 
+  const spokenResponseText = queryRecord
+    ? matchedGuide && activeRev
+      ? `${matchedGuide.title}. ${activeRev.problem_description || matchedGuide.summary}. Safety warnings: ${
+          activeRev.safety_warnings.join(". ") || "Follow standard isolation and PPE precautions."
+        }. Steps: ${activeRev.steps.map((s) => `Step ${s.step_number}: ${s.instruction}`).join(". ")}`
+      : queryRecord.response_summary
+    : "";
+
   return (
     <AppShell
       title="Apprentice Question Assistant"
-      subtitle="Answers are strictly limited to approved knowledge guides. Unmatched questions receive an explicit safety refusal."
+      subtitle="Voice and text questions are answered strictly from approved knowledge guides. Unmatched questions receive an explicit safety refusal."
       breadcrumbs={[
         { label: "Apprentice", to: "/apprentice" },
         { label: "Assistant" },
       ]}
     >
       <ElectricalSafetyAlert
-        texts={[queryText, ...(activeRev?.safety_warnings ?? [])]}
+        texts={[recognition.finalTranscript, ...(activeRev?.safety_warnings ?? [])]}
         isElectrician={terminology.isElectrician}
       />
 
@@ -100,37 +122,17 @@ export function ApprenticeAssistantPage() {
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label htmlFor="assistant-query" className="text-sm font-semibold text-[#172536]">
-              Ask about a {terminology.displayName} procedure
-            </label>
-            <button
-              type="button"
-              onClick={handleVoiceQuestion}
-              className="rounded-lg border border-[#416B8A] px-3 py-1.5 text-xs font-semibold text-[#416B8A]"
-            >
-              Voice Question Input
-            </button>
-          </div>
+          <SpeechRecognitionPanel
+            title={`Ask a ${terminology.displayName} Question (Voice or Typed Fallback)`}
+            recognition={recognition}
+            placeholder="Speak or type: clutch slip burning smell uphill, or RCCB trips on wet socket..."
+            showConfirmCheckbox={false}
+          />
 
-          {voiceStatus && (
-            <p role="status" className="text-xs text-[#416B8A]">
-              {voiceStatus}
-            </p>
-          )}
-
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <input
-              id="assistant-query"
-              type="text"
-              value={queryText}
-              onChange={(e) => setQueryText(e.target.value)}
-              placeholder="e.g., clutch slip burning smell uphill or RCCB trips on wet socket"
-              className="flex-1 rounded-lg border border-[#E7E5DF] px-4 py-2.5 text-sm"
-            />
+          <div className="flex flex-wrap items-center gap-3">
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || !recognition.finalTranscript.trim()}
               className="rounded-lg bg-[#172536] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#172536]/90 disabled:opacity-50"
             >
               {submitting ? "Searching Approved Guides..." : "Ask Grounded Question"}
@@ -146,7 +148,7 @@ export function ApprenticeAssistantPage() {
                 key={q}
                 type="button"
                 onClick={() => {
-                  setQueryText(q);
+                  recognition.updateTranscript(q);
                   void runQuery(q);
                 }}
                 className="rounded-lg border border-[#E7E5DF] bg-[#F7F6F2] px-3 py-1.5 text-xs font-medium text-[#172536] hover:border-[#416B8A]"
@@ -160,6 +162,13 @@ export function ApprenticeAssistantPage() {
 
       {queryRecord && (
         <section className="space-y-4 rounded-xl border border-[#E7E5DF] bg-white p-6 shadow-sm">
+          <SpeechSynthesisControls
+            personality="apprentice"
+            synthesis={synthesis}
+            textToSpeak={spokenResponseText}
+            speakLabel="Speak Response"
+          />
+
           {matchedGuide && activeRev ? (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
