@@ -1,0 +1,221 @@
+"""Tests for knowledge guide lifecycle, revisions, demo separation, and apprentice access."""
+
+from fastapi.testclient import TestClient
+
+
+def _create_master_and_trade(client: TestClient) -> tuple[int, int]:
+    trade = client.get("/api/trades/motorcycle-mechanics").json()
+    worker_resp = client.post(
+        "/api/workers",
+        json={
+            "full_name": "Harish Verma",
+            "role": "master_mechanic",
+            "trade_id": trade["id"],
+            "preferred_language_code": "hi",
+            "years_experience": 20,
+            "is_demo": False,
+        },
+    )
+    assert worker_resp.status_code == 201
+    return trade["id"], worker_resp.json()["id"]
+
+
+def test_guide_lifecycle_apprentice_access_and_revision_preservation(
+    client: TestClient,
+) -> None:
+    trade_id, worker_id = _create_master_and_trade(client)
+
+    # 1. Create verified guide (starts as draft)
+    create_resp = client.post(
+        "/api/guides",
+        json={
+            "title": "Drum Brake Shoe Replacement & Free-Play Setup",
+            "summary": "Verified workshop procedure for rear drum brake servicing.",
+            "trade_id": trade_id,
+            "author_worker_id": worker_id,
+            "language_code": "en",
+            "origin_type": "verified_capture",
+            "symptoms": ["Squeaking noise on braking", "Spongy rear brake pedal"],
+            "tools_required": ["14mm spanner", "17mm axle wrench", "Wire brush"],
+            "safety_warnings": ["Never apply grease to brake lining surface"],
+            "steps": [
+                {
+                    "step_number": 1,
+                    "instruction": "Remove rear axle nut and inspect drum hub lining.",
+                    "check_point": "Check for deep grooves inside drum.",
+                }
+            ],
+        },
+    )
+    assert create_resp.status_code == 201
+    guide = create_resp.json()
+    guide_id = guide["id"]
+    assert guide["status"] == "draft"
+    assert guide["origin_type"] == "verified_capture"
+    assert guide["is_demo"] is False
+    assert guide["current_revision_number"] == 1
+    assert guide["approved_revision_number"] is None
+
+    # 2. Draft guide must NOT be exposed to apprentices
+    apprentice_list = client.get("/api/apprentice/guides").json()
+    assert all(g["id"] != guide_id for g in apprentice_list)
+    apprentice_get_draft = client.get(f"/api/apprentice/guides/{guide_id}")
+    assert apprentice_get_draft.status_code == 403
+
+    # 3. Invalid direct transition draft -> approved must fail with 409
+    bad_transition = client.post(
+        f"/api/guides/{guide_id}/status",
+        json={"target_status": "approved", "actor_worker_id": worker_id},
+    )
+    assert bad_transition.status_code == 409
+
+    # 4. Transition draft -> pending_review (still blocked from apprentice)
+    pending_resp = client.post(
+        f"/api/guides/{guide_id}/status",
+        json={
+            "target_status": "pending_review",
+            "actor_worker_id": worker_id,
+            "notes": "Submitted after workshop verification",
+        },
+    )
+    assert pending_resp.status_code == 200
+    assert pending_resp.json()["status"] == "pending_review"
+    assert client.get(f"/api/apprentice/guides/{guide_id}").status_code == 403
+
+    # 5. Approve guide -> accessible to apprentice
+    approve_resp = client.post(
+        f"/api/guides/{guide_id}/status",
+        json={
+            "target_status": "approved",
+            "actor_worker_id": worker_id,
+            "notes": "Approved by senior mechanic",
+        },
+    )
+    assert approve_resp.status_code == 200
+    approved = approve_resp.json()
+    assert approved["status"] == "approved"
+    assert approved["approved_revision_number"] == 1
+
+    apprentice_get_approved = client.get(f"/api/apprentice/guides/{guide_id}")
+    assert apprentice_get_approved.status_code == 200
+    assert apprentice_get_approved.json()["approved_revision"]["revision_number"] == 1
+
+    # 6. Editing an approved guide creates revision 2 (draft) without overwriting revision 1
+    edit_resp = client.patch(
+        f"/api/guides/{guide_id}",
+        json={
+            "title": "Drum Brake Shoe & Cam Lever Servicing",
+            "change_summary": "Added cam lever lubrication caution",
+            "edited_by_worker_id": worker_id,
+        },
+    )
+    assert edit_resp.status_code == 200
+    edited = edit_resp.json()
+    assert edited["current_revision_number"] == 2
+    assert edited["approved_revision_number"] == 1
+    assert edited["status"] == "draft"
+    assert edited["approved_revision"]["title"] == "Drum Brake Shoe Replacement & Free-Play Setup"
+    assert edited["latest_revision"]["title"] == "Drum Brake Shoe & Cam Lever Servicing"
+
+    revisions = client.get(f"/api/guides/{guide_id}/revisions").json()
+    assert len(revisions) == 2
+    assert revisions[0]["revision_number"] == 1
+    assert revisions[0]["is_published_snapshot"] is True
+    assert revisions[0]["title"] == "Drum Brake Shoe Replacement & Free-Play Setup"
+    assert revisions[1]["revision_number"] == 2
+    assert revisions[1]["is_published_snapshot"] is False
+
+    # 7. Apprentice query only matches approved guides
+    query_resp = client.post(
+        "/api/apprentice/queries",
+        json={
+            "trade_id": trade_id,
+            "language_code": "en",
+            "query_text": "clutch slip burning smell",
+        },
+    )
+    assert query_resp.status_code == 201
+    matched_id = query_resp.json()["matched_guide_id"]
+    assert matched_id is not None
+    matched_guide = client.get(f"/api/apprentice/guides/{matched_id}").json()
+    assert matched_guide["status"] == "approved"
+
+
+def test_demo_vs_verified_filtering(client: TestClient) -> None:
+    demo_only = client.get("/api/guides?origin_type=demo_sample").json()
+    assert len(demo_only) >= 1
+    assert all(g["is_demo"] is True for g in demo_only)
+
+    verified_apprentice = client.get("/api/apprentice/guides?include_demo=false").json()
+    assert all(g["is_demo"] is False for g in verified_apprentice)
+
+
+def test_electrician_requires_qualified_review_and_refusal_when_unmatched(
+    client: TestClient,
+) -> None:
+    elec_trade = client.get("/api/trades/electrical-work").json()
+    elec_worker = client.post(
+        "/api/workers",
+        json={
+            "full_name": "Karthik Subramanian",
+            "role": "experienced_electrician",
+            "trade_id": elec_trade["id"],
+            "preferred_language_code": "ta",
+            "years_experience": 14,
+            "is_demo": False,
+        },
+    ).json()
+
+    guide = client.post(
+        "/api/guides",
+        json={
+            "title": "Submersible Starter Capacitor Replacement",
+            "summary": "Verified single-phase starter box capacitor check.",
+            "equipment_details": "230V Borewell DOL Starter",
+            "trade_id": elec_trade["id"],
+            "author_worker_id": elec_worker["id"],
+            "language_code": "en",
+            "origin_type": "verified_capture",
+        },
+    ).json()
+
+    client.post(
+        f"/api/guides/{guide['id']}/status",
+        json={"target_status": "pending_review", "actor_worker_id": elec_worker["id"]},
+    )
+
+    unqualified = client.post(
+        f"/api/guides/{guide['id']}/status",
+        json={
+            "target_status": "approved",
+            "actor_worker_id": elec_worker["id"],
+            "qualified_electrical_review": False,
+        },
+    )
+    assert unqualified.status_code == 403
+
+    qualified = client.post(
+        f"/api/guides/{guide['id']}/status",
+        json={
+            "target_status": "approved",
+            "actor_worker_id": elec_worker["id"],
+            "qualified_electrical_review": True,
+            "checklist_confirmed": True,
+        },
+    )
+    assert qualified.status_code == 200
+    assert qualified.json()["status"] == "approved"
+
+    unmatched_query = client.post(
+        "/api/apprentice/queries",
+        json={
+            "trade_id": elec_trade["id"],
+            "language_code": "en",
+            "query_text": "transformer oil dielectric breakdown voltage",
+        },
+    )
+    assert unmatched_query.status_code == 201
+    assert unmatched_query.json()["matched_guide_id"] is None
+    assert "Refusal" in unmatched_query.json()["response_summary"]
+    assert "energized circuits" in unmatched_query.json()["response_summary"]
+

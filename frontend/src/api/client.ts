@@ -1,0 +1,482 @@
+export type GuideStatus = "draft" | "pending_review" | "approved" | "archived";
+export type GuideOriginType = "verified_capture" | "demo_sample";
+export type WorkerRole =
+  | "master_mechanic"
+  | "apprentice_mechanic"
+  | "experienced_electrician"
+  | "apprentice_electrician"
+  | "master_worker"
+  | "apprentice"
+  | "reviewer";
+
+export interface HealthStatus {
+  status: string;
+  service: string;
+  version: string;
+  environment: string;
+  database_status: string;
+  storage_status: string;
+  timestamp: string;
+}
+
+export interface OptionalProviderStatus {
+  provider_id: string;
+  name: string;
+  configured: boolean;
+  active: boolean;
+  status_message: string;
+  execution_mode: string;
+  local_fallback: string;
+}
+
+export interface DiagnosticsPayload {
+  app_name: string;
+  version: string;
+  environment: string;
+  database_connected: boolean;
+  sqlite_foreign_keys_enabled: boolean;
+  storage_writable: boolean;
+  deterministic_local_mode: boolean;
+  optional_providers: OptionalProviderStatus[];
+  counts: {
+    trades: number;
+    languages: number;
+    workshops: number;
+    workers: number;
+    interview_sessions: number;
+    guides_total: number;
+    guides_approved: number;
+    guides_demo: number;
+    guides_verified: number;
+  };
+  security_posture: Record<string, string>;
+  checked_at: string;
+}
+
+export interface TradeProfile {
+  id: number;
+  slug: string;
+  name: string;
+  description: string;
+  pilot_status: "active_pilot" | "extensible_ready" | "planned" | string;
+  is_active: boolean;
+  default_prompts: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LanguageProfile {
+  code: string;
+  name: string;
+  native_name: string;
+  script: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface WorkshopProfile {
+  id: number;
+  name: string;
+  city: string;
+  state: string;
+  trade_id: number | null;
+  address_notes: string;
+  is_demo: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorkerProfile {
+  id: number;
+  full_name: string;
+  role: WorkerRole;
+  trade_id: number;
+  workshop_id: number | null;
+  preferred_language_code: string;
+  years_experience: number;
+  specialization: string;
+  bio: string;
+  is_demo: boolean;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InterviewQAEntry {
+  id: number;
+  session_id: number;
+  sequence_no: number;
+  question_key: string;
+  question_text: string;
+  answer_text: string;
+  original_answer_text: string;
+  status_tag: "answered" | "skipped" | "unknown" | string;
+  is_skipped: boolean;
+  audio_relative_path: string | null;
+  duration_seconds: number | null;
+  created_at: string;
+}
+
+export interface TranscriptRecord {
+  id: number;
+  session_id: number;
+  language_code: string;
+  raw_text: string;
+  normalized_text: string;
+  engine_used: string;
+  word_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InterviewSession {
+  id: number;
+  worker_id: number;
+  trade_id: number;
+  language_code: string;
+  topic: string;
+  equipment_or_vehicle: string;
+  initial_problem: string;
+  status: "in_progress" | "completed" | "archived" | string;
+  capture_mode: "voice_local" | "text_fallback" | string;
+  is_demo: boolean;
+  started_at: string;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  suggested_prompts: string[];
+  qa_entries: InterviewQAEntry[];
+  transcript: TranscriptRecord | null;
+}
+
+export interface GuideStep {
+  step_number: number;
+  instruction: string;
+  check_point: string;
+}
+
+export interface GuideRevision {
+  id: number;
+  guide_id: number;
+  revision_number: number;
+  title: string;
+  summary: string;
+  equipment_details: string;
+  problem_description: string;
+  conditions: string;
+  symptoms: string[];
+  possible_causes: string[];
+  diagnostic_observations: string[];
+  confirmed_findings: string[];
+  tools_required: string[];
+  safety_warnings: string[];
+  steps: GuideStep[];
+  verification_notes: string;
+  change_summary: string;
+  edited_by_worker_id: number | null;
+  approval_status_at_revision: string;
+  is_published_snapshot: boolean;
+  created_at: string;
+}
+
+export interface KnowledgeGuide {
+  id: number;
+  slug: string;
+  title: string;
+  summary: string;
+  trade_id: number;
+  author_worker_id: number;
+  source_session_id: number | null;
+  language_code: string;
+  status: GuideStatus;
+  origin_type: GuideOriginType;
+  is_demo: boolean;
+  current_revision_number: number;
+  approved_revision_number: number | null;
+  approved_by_worker_id: number | null;
+  approved_at: string | null;
+  created_at: string;
+  updated_at: string;
+  trade_slug: string | null;
+  trade_name: string | null;
+  author_name: string | null;
+  workshop_name: string | null;
+  source_transcript_text: string | null;
+  latest_revision: GuideRevision | null;
+  approved_revision: GuideRevision | null;
+}
+
+export interface GuideApprovalLog {
+  id: number;
+  guide_id: number;
+  revision_number: number;
+  from_status: string;
+  to_status: string;
+  actor_worker_id: number | null;
+  notes: string;
+  created_at: string;
+}
+
+export interface ApprenticeQueryRecord {
+  id: number;
+  apprentice_worker_id: number | null;
+  trade_id: number | null;
+  language_code: string;
+  query_text: string;
+  matched_guide_id: number | null;
+  response_summary: string;
+  created_at: string;
+}
+
+export class ApiClientError extends Error {
+  status: number;
+  code: string;
+
+  constructor(message: string, status: number, code = "api_error") {
+    super(message);
+    this.name = "ApiClientError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function requestJson<T>(url: string, options?: RequestInit): Promise<T> {
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      Accept: "application/json",
+      ...(options?.body ? { "Content-Type": "application/json" } : {}),
+      ...(options?.headers ?? {}),
+    },
+  });
+
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`;
+    let code = "api_error";
+    try {
+      const payload = (await response.json()) as {
+        error?: { code?: string; message?: string };
+      };
+      if (payload?.error?.message) {
+        message = payload.error.message;
+      }
+      if (payload?.error?.code) {
+        code = payload.error.code;
+      }
+    } catch {
+      // keep HTTP fallback message
+    }
+    throw new ApiClientError(message, response.status, code);
+  }
+
+  return (await response.json()) as T;
+}
+
+export const apiClient = {
+  getHealth: () => requestJson<HealthStatus>("/api/health"),
+  getDiagnostics: () => requestJson<DiagnosticsPayload>("/api/diagnostics"),
+  resetDemoData: (confirmReset: boolean) =>
+    requestJson<{ message: string }>("/api/diagnostics/reset-demo", {
+      method: "POST",
+      body: JSON.stringify({ confirm_reset: confirmReset }),
+    }),
+
+  getTrades: () => requestJson<TradeProfile[]>("/api/trades"),
+  getLanguages: () => requestJson<LanguageProfile[]>("/api/languages"),
+  getWorkshops: () => requestJson<WorkshopProfile[]>("/api/workshops"),
+  createWorkshop: (payload: {
+    name: string;
+    city: string;
+    state: string;
+    trade_id?: number | null;
+    address_notes?: string;
+    is_demo?: boolean;
+  }) =>
+    requestJson<WorkshopProfile>("/api/workshops", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getWorkers: (params?: { trade_id?: number; role?: string }) => {
+    const query = new URLSearchParams();
+    if (params?.trade_id) query.set("trade_id", String(params.trade_id));
+    if (params?.role) query.set("role", params.role);
+    const qs = query.toString();
+    return requestJson<WorkerProfile[]>(`/api/workers${qs ? `?${qs}` : ""}`);
+  },
+  createWorker: (payload: {
+    full_name: string;
+    role: WorkerRole;
+    trade_id: number;
+    workshop_id?: number | null;
+    preferred_language_code: string;
+    years_experience: number;
+    specialization?: string;
+    bio?: string;
+    is_demo?: boolean;
+  }) =>
+    requestJson<WorkerProfile>("/api/workers", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateWorker: (
+    workerId: number,
+    payload: Partial<{
+      full_name: string;
+      role: WorkerRole;
+      trade_id: number;
+      workshop_id: number | null;
+      preferred_language_code: string;
+      years_experience: number;
+      specialization: string;
+      bio: string;
+    }>
+  ) =>
+    requestJson<WorkerProfile>(`/api/workers/${workerId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  getInterviews: (params?: { worker_id?: number; trade_id?: number; status?: string }) => {
+    const query = new URLSearchParams();
+    if (params?.worker_id) query.set("worker_id", String(params.worker_id));
+    if (params?.trade_id) query.set("trade_id", String(params.trade_id));
+    if (params?.status) query.set("status", params.status);
+    const qs = query.toString();
+    return requestJson<InterviewSession[]>(`/api/interviews${qs ? `?${qs}` : ""}`);
+  },
+  getInterview: (sessionId: number) =>
+    requestJson<InterviewSession>(`/api/interviews/${sessionId}`),
+  createInterview: (payload: {
+    worker_id: number;
+    trade_id?: number;
+    language_code?: string;
+    topic: string;
+    equipment_or_vehicle?: string;
+    initial_problem?: string;
+    capture_mode?: "voice_local" | "text_fallback";
+    is_demo?: boolean;
+  }) =>
+    requestJson<InterviewSession>("/api/interviews", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  appendInterviewQA: (
+    sessionId: number,
+    payload: {
+      question_key: string;
+      question_text: string;
+      answer_text: string;
+      status_tag?: "answered" | "skipped" | "unknown";
+      is_skipped?: boolean;
+    }
+  ) =>
+    requestJson<InterviewSession>(`/api/interviews/${sessionId}/qa`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateInterviewQA: (
+    sessionId: number,
+    qaId: number,
+    payload: { answer_text: string; status_tag?: "answered" | "skipped" | "unknown" }
+  ) =>
+    requestJson<InterviewSession>(`/api/interviews/${sessionId}/qa/${qaId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  completeInterview: (sessionId: number) =>
+    requestJson<InterviewSession>(`/api/interviews/${sessionId}/complete`, {
+      method: "POST",
+    }),
+  generateGuideFromInterview: (sessionId: number) =>
+    requestJson<KnowledgeGuide>(`/api/interviews/${sessionId}/generate-guide`, {
+      method: "POST",
+    }),
+
+  getGuides: (params?: {
+    status?: GuideStatus;
+    trade_id?: number;
+    origin_type?: GuideOriginType;
+  }) => {
+    const query = new URLSearchParams();
+    if (params?.status) query.set("status", params.status);
+    if (params?.trade_id) query.set("trade_id", String(params.trade_id));
+    if (params?.origin_type) query.set("origin_type", params.origin_type);
+    const qs = query.toString();
+    return requestJson<KnowledgeGuide[]>(`/api/guides${qs ? `?${qs}` : ""}`);
+  },
+  getGuide: (guideId: number) => requestJson<KnowledgeGuide>(`/api/guides/${guideId}`),
+  updateGuide: (
+    guideId: number,
+    payload: {
+      title?: string;
+      summary?: string;
+      equipment_details?: string;
+      problem_description?: string;
+      conditions?: string;
+      symptoms?: string[];
+      possible_causes?: string[];
+      diagnostic_observations?: string[];
+      confirmed_findings?: string[];
+      tools_required?: string[];
+      safety_warnings?: string[];
+      steps?: GuideStep[];
+      verification_notes?: string;
+      change_summary: string;
+      edited_by_worker_id?: number;
+    }
+  ) =>
+    requestJson<KnowledgeGuide>(`/api/guides/${guideId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  transitionGuideStatus: (
+    guideId: number,
+    payload: {
+      target_status: GuideStatus;
+      actor_worker_id?: number;
+      notes?: string;
+      checklist_confirmed?: boolean;
+      qualified_electrical_review?: boolean;
+    }
+  ) =>
+    requestJson<KnowledgeGuide>(`/api/guides/${guideId}/status`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getGuideRevisions: (guideId: number) =>
+    requestJson<GuideRevision[]>(`/api/guides/${guideId}/revisions`),
+  getGuideApprovalLogs: (guideId: number) =>
+    requestJson<GuideApprovalLog[]>(`/api/guides/${guideId}/approval-logs`),
+
+  getApprenticeGuides: (params?: { trade_id?: number; include_demo?: boolean }) => {
+    const query = new URLSearchParams();
+    if (params?.trade_id) query.set("trade_id", String(params.trade_id));
+    if (params?.include_demo !== undefined) {
+      query.set("include_demo", String(params.include_demo));
+    }
+    const qs = query.toString();
+    return requestJson<KnowledgeGuide[]>(`/api/apprentice/guides${qs ? `?${qs}` : ""}`);
+  },
+  getApprenticeGuide: (guideId: number) =>
+    requestJson<KnowledgeGuide>(`/api/apprentice/guides/${guideId}`),
+  submitApprenticeQuery: (payload: {
+    apprentice_worker_id?: number | null;
+    trade_id?: number | null;
+    language_code: string;
+    query_text: string;
+  }) =>
+    requestJson<ApprenticeQueryRecord>("/api/apprentice/queries", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getApprenticeQueries: (params?: { trade_id?: number; limit?: number }) => {
+    const query = new URLSearchParams();
+    if (params?.trade_id) query.set("trade_id", String(params.trade_id));
+    if (params?.limit) query.set("limit", String(params.limit));
+    const qs = query.toString();
+    return requestJson<ApprenticeQueryRecord[]>(
+      `/api/apprentice/queries${qs ? `?${qs}` : ""}`
+    );
+  },
+};

@@ -1,0 +1,180 @@
+"""Schemas for knowledge guides, revisions, lifecycle transitions, and PDFs."""
+
+from datetime import datetime
+from typing import List, Literal, Optional
+
+from pydantic import Field
+
+from app.schemas.common import ApiSchema
+
+GuideStatus = Literal["draft", "pending_review", "approved", "archived"]
+GuideOriginType = Literal["verified_capture", "demo_sample"]
+
+
+class GuideStep(ApiSchema):
+    """Structured step inside a practical knowledge guide."""
+
+    step_number: int = Field(ge=1, le=100)
+    instruction: str = Field(min_length=2, max_length=1500)
+    check_point: str = Field(default="", max_length=500)
+
+
+class KnowledgeGuideCreate(ApiSchema):
+    """Payload to create a new knowledge guide (starts in draft by default)."""
+
+    title: str = Field(min_length=3, max_length=200)
+    summary: str = Field(default="", max_length=2000)
+    equipment_details: str = Field(default="", max_length=200)
+    problem_description: str = Field(default="", max_length=2000)
+    conditions: str = Field(default="", max_length=1000)
+    trade_id: int = Field(ge=1)
+    author_worker_id: int = Field(ge=1)
+    source_session_id: Optional[int] = Field(default=None, ge=1)
+    language_code: str = Field(default="hi", min_length=2, max_length=16)
+    origin_type: GuideOriginType = "verified_capture"
+    symptoms: List[str] = Field(default_factory=list)
+    possible_causes: List[str] = Field(default_factory=list)
+    diagnostic_observations: List[str] = Field(default_factory=list)
+    confirmed_findings: List[str] = Field(default_factory=list)
+    tools_required: List[str] = Field(default_factory=list)
+    safety_warnings: List[str] = Field(default_factory=list)
+    steps: List[GuideStep] = Field(default_factory=list)
+    verification_notes: str = Field(default="", max_length=1000)
+
+
+class KnowledgeGuideUpdate(ApiSchema):
+    """Payload to edit a knowledge guide.
+
+    Editing an approved guide creates a new draft revision and preserves the
+    previously approved revision snapshot unchanged.
+    """
+
+    title: Optional[str] = Field(default=None, min_length=3, max_length=200)
+    summary: Optional[str] = Field(default=None, max_length=2000)
+    equipment_details: Optional[str] = Field(default=None, max_length=200)
+    problem_description: Optional[str] = Field(default=None, max_length=2000)
+    conditions: Optional[str] = Field(default=None, max_length=1000)
+    symptoms: Optional[List[str]] = None
+    possible_causes: Optional[List[str]] = None
+    diagnostic_observations: Optional[List[str]] = None
+    confirmed_findings: Optional[List[str]] = None
+    tools_required: Optional[List[str]] = None
+    safety_warnings: Optional[List[str]] = None
+    steps: Optional[List[GuideStep]] = None
+    verification_notes: Optional[str] = Field(default=None, max_length=1000)
+    change_summary: str = Field(default="Updated guide content", min_length=2, max_length=255)
+    edited_by_worker_id: Optional[int] = Field(default=None, ge=1)
+
+
+class GuideStatusTransition(ApiSchema):
+    """Payload to transition a knowledge guide lifecycle status."""
+
+    target_status: GuideStatus
+    actor_worker_id: Optional[int] = Field(default=None, ge=1)
+    notes: str = Field(default="", max_length=1000)
+    checklist_confirmed: bool = False
+    qualified_electrical_review: bool = False
+
+
+class GuideRevisionRead(ApiSchema):
+    """Serialized revision snapshot of a guide."""
+
+    id: int
+    guide_id: int
+    revision_number: int
+    title: str
+    summary: str
+    equipment_details: str
+    problem_description: str
+    conditions: str
+    symptoms: List[str]
+    possible_causes: List[str]
+    diagnostic_observations: List[str]
+    confirmed_findings: List[str]
+    tools_required: List[str]
+    safety_warnings: List[str]
+    steps: List[GuideStep]
+    verification_notes: str
+    change_summary: str
+    edited_by_worker_id: Optional[int]
+    approval_status_at_revision: str
+    is_published_snapshot: bool
+    created_at: datetime
+
+
+class GuideApprovalLogRead(ApiSchema):
+    """Serialized approval audit entry."""
+
+    id: int
+    guide_id: int
+    revision_number: int
+    from_status: str
+    to_status: str
+    actor_worker_id: Optional[int]
+    notes: str
+    created_at: datetime
+
+
+class PdfDocumentRead(ApiSchema):
+    """Non-sensitive PDF export metadata."""
+
+    id: int
+    guide_id: int
+    revision_number: int
+    file_name: str
+    file_size_bytes: int
+    sha256_checksum: str
+    page_count: int
+    generator_engine: str
+    generated_at: datetime
+
+
+class KnowledgeGuideRead(ApiSchema):
+    """Serialized knowledge guide including active revision details."""
+
+    id: int
+    slug: str
+    title: str
+    summary: str
+    trade_id: int
+    author_worker_id: int
+    source_session_id: Optional[int]
+    language_code: str
+    status: str
+    origin_type: str
+    is_demo: bool
+    current_revision_number: int
+    approved_revision_number: Optional[int]
+    approved_by_worker_id: Optional[int]
+    approved_at: Optional[datetime]
+    created_at: datetime
+    updated_at: datetime
+    trade_slug: Optional[str] = None
+    trade_name: Optional[str] = None
+    author_name: Optional[str] = None
+    workshop_name: Optional[str] = None
+    source_transcript_text: Optional[str] = None
+    latest_revision: Optional[GuideRevisionRead] = None
+    approved_revision: Optional[GuideRevisionRead] = None
+
+
+class ApprenticeQueryCreate(ApiSchema):
+    """Payload to record an apprentice troubleshooting query."""
+
+    apprentice_worker_id: Optional[int] = Field(default=None, ge=1)
+    trade_id: Optional[int] = Field(default=None, ge=1)
+    language_code: str = Field(default="hi", min_length=2, max_length=16)
+    query_text: str = Field(min_length=2, max_length=1000)
+
+
+class ApprenticeQueryRead(ApiSchema):
+    """Serialized apprentice query and matched approved guide ID (if any)."""
+
+    id: int
+    apprentice_worker_id: Optional[int]
+    trade_id: Optional[int]
+    language_code: str
+    query_text: str
+    matched_guide_id: Optional[int]
+    response_summary: str
+    created_at: datetime
