@@ -38,8 +38,10 @@ class InterviewSession(Base):
     capture_mode: Mapped[str] = mapped_column(
         String(32), nullable=False, default="voice_local"
     )  # voice_local | text_fallback
+    adaptive_state_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     is_demo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    paused_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
@@ -59,6 +61,32 @@ class InterviewSession(Base):
         cascade="all, delete-orphan",
         uselist=False,
     )
+    answer_revisions: Mapped[list["InterviewAnswerRevision"]] = relationship(
+        back_populates="session",
+        cascade="all, delete-orphan",
+        order_by="InterviewAnswerRevision.id",
+    )
+
+
+class InterviewAnswerRevision(Base):
+    """Immutable correction history for edited worker answers in an interview."""
+
+    __tablename__ = "interview_answer_revisions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    session_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("interview_sessions.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    qa_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("interview_qa.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    revision_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    previous_text: Mapped[str] = mapped_column(Text, nullable=False)
+    new_text: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str] = mapped_column(String(200), nullable=False, default="Worker answer edited")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    session: Mapped["InterviewSession"] = relationship(back_populates="answer_revisions")
 
 
 class InterviewQA(Base):

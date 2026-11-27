@@ -38,7 +38,9 @@ export function MasterDashboardPage() {
   const totalGuides = guides.length;
   const approvedGuides = guides.filter((g) => g.status === "approved").length;
   const pendingGuides = guides.filter((g) => g.status === "pending_review").length;
-  const latestInProgress = sessions.find((s) => s.status === "in_progress");
+  const latestInProgress = sessions.find(
+    (s) => s.status === "in_progress" || s.status === "paused"
+  );
 
   return (
     <AppShell
@@ -184,7 +186,9 @@ export function MasterDashboardPage() {
                       }}
                       className="rounded border border-[#416B8A] bg-white px-2.5 py-1 text-xs font-semibold text-[#416B8A] hover:bg-[#416B8A]/10"
                     >
-                      {session.status === "in_progress" ? "Resume Interview" : "Open Interview"}
+                      {session.status === "in_progress" || session.status === "paused"
+                        ? "Resume Interview"
+                        : "Open Interview"}
                     </button>
                     <button
                       type="button"

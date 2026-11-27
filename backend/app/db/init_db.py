@@ -3,7 +3,7 @@
 import json
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -13,6 +13,7 @@ from app.models import (  # noqa: F401 - register all ORM models on Base.metadat
     ApprenticeQuery,
     GuideApprovalLog,
     GuideRevision,
+    InterviewAnswerRevision,
     InterviewQA,
     InterviewSession,
     KnowledgeGuide,
@@ -438,10 +439,43 @@ def reset_demo_records(db: Session) -> None:
     seed_demo_records(db, force_if_empty=False)
 
 
+def _apply_sqlite_migrations(manager: DatabaseManager) -> None:
+    """Apply backward-compatible ADD COLUMN migrations on existing SQLite files."""
+    if not manager.settings.database_url.startswith("sqlite"):
+        return
+
+    expected_columns = {
+        "interview_sessions": [
+            ("equipment_or_vehicle", "VARCHAR(200) NOT NULL DEFAULT ''"),
+            ("initial_problem", "TEXT NOT NULL DEFAULT ''"),
+            ("adaptive_state_json", "TEXT NOT NULL DEFAULT '{}'"),
+            ("paused_at", "DATETIME"),
+        ],
+        "interview_qa": [
+            ("original_answer_text", "TEXT NOT NULL DEFAULT ''"),
+            ("status_tag", "VARCHAR(24) NOT NULL DEFAULT 'answered'"),
+            ("is_skipped", "BOOLEAN NOT NULL DEFAULT 0"),
+        ],
+    }
+
+    with manager.engine.begin() as conn:
+        for table_name, columns in expected_columns.items():
+            existing = {
+                row[1]
+                for row in conn.execute(text(f"PRAGMA table_info({table_name})")).fetchall()
+            }
+            for col_name, col_def in columns:
+                if col_name not in existing:
+                    conn.execute(
+                        text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_def}")
+                    )
+
+
 def init_database(manager: DatabaseManager, settings: Settings) -> None:
-    """Create schema tables, ensure storage directories, and seed initial data."""
+    """Create schema tables, apply migrations, ensure storage directories, and seed initial data."""
     StorageService(settings).ensure_directories()
     Base.metadata.create_all(bind=manager.engine)
+    _apply_sqlite_migrations(manager)
 
     session = manager.create_session()
     try:

@@ -129,6 +129,53 @@ export interface TranscriptRecord {
   updated_at: string;
 }
 
+export interface AdaptiveQuestion {
+  question_key: string;
+  label: string;
+  question_text: string;
+  reason: string;
+}
+
+export interface UnclearFact {
+  field: string;
+  reason: string;
+}
+
+export interface ConflictingFact {
+  field: string;
+  previous_value: unknown;
+  new_value: unknown;
+  summary: string;
+}
+
+export interface AdaptiveSafetyAlert {
+  level: string;
+  hazards_detected: string[];
+  warning_message: string;
+  energized_work_prohibited: boolean;
+}
+
+export interface AdaptiveInterviewState {
+  trade_slug: string;
+  engine: string;
+  known_facts: Record<string, unknown>;
+  missing_facts: string[];
+  unclear_facts: UnclearFact[];
+  conflicting_facts: ConflictingFact[];
+  questions_asked: string[];
+  questions_awaiting: AdaptiveQuestion[];
+  unknown_fields: string[];
+  skipped_fields: string[];
+  confidence_scores: Record<string, number>;
+  original_statements: Array<Record<string, unknown>>;
+  correction_history: Array<Record<string, unknown>>;
+  unclassified_statements: string[];
+  next_question: AdaptiveQuestion | null;
+  interview_sufficient: boolean;
+  completion_percent: number;
+  safety_alert: AdaptiveSafetyAlert;
+}
+
 export interface InterviewSession {
   id: number;
   worker_id: number;
@@ -137,16 +184,18 @@ export interface InterviewSession {
   topic: string;
   equipment_or_vehicle: string;
   initial_problem: string;
-  status: "in_progress" | "completed" | "archived" | string;
+  status: "in_progress" | "paused" | "completed" | "archived" | string;
   capture_mode: "voice_local" | "text_fallback" | string;
   is_demo: boolean;
   started_at: string;
+  paused_at?: string | null;
   completed_at: string | null;
   created_at: string;
   updated_at: string;
   suggested_prompts: string[];
   qa_entries: InterviewQAEntry[];
   transcript: TranscriptRecord | null;
+  adaptive_state?: AdaptiveInterviewState | null;
 }
 
 export interface GuideStep {
@@ -386,6 +435,14 @@ export const apiClient = {
     }),
   completeInterview: (sessionId: number) =>
     requestJson<InterviewSession>(`/api/interviews/${sessionId}/complete`, {
+      method: "POST",
+    }),
+  pauseInterview: (sessionId: number) =>
+    requestJson<InterviewSession>(`/api/interviews/${sessionId}/pause`, {
+      method: "POST",
+    }),
+  resumeInterview: (sessionId: number) =>
+    requestJson<InterviewSession>(`/api/interviews/${sessionId}/resume`, {
       method: "POST",
     }),
   generateGuideFromInterview: (sessionId: number) =>

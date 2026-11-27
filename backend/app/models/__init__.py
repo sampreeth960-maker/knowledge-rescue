@@ -1,7 +1,12 @@
 """SQLAlchemy ORM models for Knowledge Rescue."""
 
 from app.models.apprentice import ApprenticeQuery
-from app.models.interview import InterviewQA, InterviewSession, Transcript
+from app.models.interview import (
+    InterviewAnswerRevision,
+    InterviewQA,
+    InterviewSession,
+    Transcript,
+)
 from app.models.knowledge import (
     GuideApprovalLog,
     GuideRevision,
@@ -18,6 +23,7 @@ __all__ = [
     "WorkerProfile",
     "InterviewSession",
     "InterviewQA",
+    "InterviewAnswerRevision",
     "Transcript",
     "KnowledgeGuide",
     "GuideRevision",

@@ -1,13 +1,13 @@
 """Schemas for interview sessions, Q&A capture, and deterministic transcripts."""
 
 from datetime import datetime
-from typing import List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import Field
 
 from app.schemas.common import ApiSchema
 
-SessionStatus = Literal["in_progress", "completed", "archived"]
+SessionStatus = Literal["in_progress", "paused", "completed", "archived"]
 CaptureMode = Literal["voice_local", "text_fallback"]
 QAStatusTag = Literal["answered", "skipped", "unknown"]
 
@@ -74,8 +74,65 @@ class TranscriptRead(ApiSchema):
     updated_at: datetime
 
 
+class AdaptiveQuestionRead(ApiSchema):
+    """Next or awaiting adaptive question item."""
+
+    question_key: str
+    label: str
+    question_text: str
+    reason: str
+
+
+class UnclearFactRead(ApiSchema):
+    """Ambiguous or incomplete answer flagged for clarification."""
+
+    field: str
+    reason: str
+
+
+class ConflictingFactRead(ApiSchema):
+    """Contradictory statement detected across interview turns."""
+
+    field: str
+    previous_value: Any
+    new_value: Any
+    summary: str
+
+
+class SafetyAlertRead(ApiSchema):
+    """Safety warning computed from trade rules and captured hazard keywords."""
+
+    level: str
+    hazards_detected: List[str] = Field(default_factory=list)
+    warning_message: str = ""
+    energized_work_prohibited: bool = False
+
+
+class AdaptiveInterviewStateRead(ApiSchema):
+    """Full adaptive state snapshot persisted per interview session."""
+
+    trade_slug: str
+    engine: str
+    known_facts: Dict[str, Any] = Field(default_factory=dict)
+    missing_facts: List[str] = Field(default_factory=list)
+    unclear_facts: List[UnclearFactRead] = Field(default_factory=list)
+    conflicting_facts: List[ConflictingFactRead] = Field(default_factory=list)
+    questions_asked: List[str] = Field(default_factory=list)
+    questions_awaiting: List[AdaptiveQuestionRead] = Field(default_factory=list)
+    unknown_fields: List[str] = Field(default_factory=list)
+    skipped_fields: List[str] = Field(default_factory=list)
+    confidence_scores: Dict[str, float] = Field(default_factory=dict)
+    original_statements: List[Dict[str, Any]] = Field(default_factory=list)
+    correction_history: List[Dict[str, Any]] = Field(default_factory=list)
+    unclassified_statements: List[str] = Field(default_factory=list)
+    next_question: Optional[AdaptiveQuestionRead] = None
+    interview_sufficient: bool = False
+    completion_percent: int = 0
+    safety_alert: SafetyAlertRead
+
+
 class InterviewSessionRead(ApiSchema):
-    """Serialized interview session with suggested prompts, Q&A, and transcript."""
+    """Serialized interview session with adaptive state, Q&A, and transcript."""
 
     id: int
     worker_id: int
@@ -88,9 +145,11 @@ class InterviewSessionRead(ApiSchema):
     capture_mode: str
     is_demo: bool
     started_at: datetime
+    paused_at: Optional[datetime] = None
     completed_at: Optional[datetime]
     created_at: datetime
     updated_at: datetime
     suggested_prompts: List[str] = Field(default_factory=list)
     qa_entries: List[InterviewQARead] = Field(default_factory=list)
     transcript: Optional[TranscriptRead] = None
+    adaptive_state: Optional[AdaptiveInterviewStateRead] = None

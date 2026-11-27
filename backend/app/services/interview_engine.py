@@ -1,18 +1,24 @@
-"""Deterministic local interview engine and transcript builder."""
+"""Deterministic adaptive interview engine and session persistence."""
 
 import json
 import re
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.errors import ConflictError, NotFoundError
-from app.models.interview import InterviewQA, InterviewSession, Transcript
+from app.models.interview import (
+    InterviewAnswerRevision,
+    InterviewQA,
+    InterviewSession,
+    Transcript,
+)
 from app.models.trade import Language, TradeCategory
 from app.models.worker import WorkerProfile
 from app.schemas.interview import (
+    AdaptiveInterviewStateRead,
     InterviewQACreate,
     InterviewQARead,
     InterviewQAUpdate,
@@ -22,6 +28,7 @@ from app.schemas.interview import (
 )
 from app.schemas.knowledge import GuideStep, KnowledgeGuideCreate, KnowledgeGuideRead
 from app.services import knowledge_service
+from app.services.adaptive_interview import evaluate_adaptive_interview_state
 
 _FALLBACK_PROMPTS = [
     "What exact fault, noise, or symptom brings this issue into the workshop?",
@@ -99,12 +106,61 @@ def _rebuild_transcript(db: Session, session: InterviewSession) -> Transcript:
     return transcript
 
 
+def _recompute_and_persist_adaptive_state(
+    db: Session, session: InterviewSession
+) -> Dict[str, Any]:
+    trade = db.get(TradeCategory, session.trade_id)
+    trade_slug = trade.slug if trade else "motorcycle-mechanics"
+
+    entries = list(
+        db.scalars(
+            select(InterviewQA)
+            .where(InterviewQA.session_id == session.id)
+            .order_by(InterviewQA.sequence_no)
+        ).all()
+    )
+    revisions = list(
+        db.scalars(
+            select(InterviewAnswerRevision)
+            .where(InterviewAnswerRevision.session_id == session.id)
+            .order_by(InterviewAnswerRevision.id)
+        ).all()
+    )
+
+    state = evaluate_adaptive_interview_state(
+        trade_slug=trade_slug,
+        language_code=session.language_code,
+        topic=session.topic,
+        equipment_or_vehicle=session.equipment_or_vehicle,
+        initial_problem=session.initial_problem,
+        qa_entries=entries,
+        answer_revisions=revisions,
+        session_status=session.status,
+    )
+    session.adaptive_state_json = json.dumps(state, ensure_ascii=False)
+    db.flush()
+    return state
+
+
 def serialize_session(db: Session, session: InterviewSession) -> InterviewSessionRead:
-    """Serialize an interview session with suggested trade prompts and Q&A."""
+    """Serialize an interview session with adaptive state, prompts, Q&A, and transcript."""
     trade = db.get(TradeCategory, session.trade_id)
     prompts = _get_trade_prompts(trade)
     qa_entries = [InterviewQARead.model_validate(item) for item in session.qa_entries]
     transcript = TranscriptRead.model_validate(session.transcript) if session.transcript else None
+
+    adaptive_dict: Optional[Dict[str, Any]] = None
+    try:
+        parsed = json.loads(session.adaptive_state_json or "{}")
+        if isinstance(parsed, dict) and "known_facts" in parsed:
+            adaptive_dict = parsed
+    except json.JSONDecodeError:
+        adaptive_dict = None
+
+    if adaptive_dict is None:
+        adaptive_dict = _recompute_and_persist_adaptive_state(db, session)
+
+    adaptive_state = AdaptiveInterviewStateRead.model_validate(adaptive_dict)
 
     return InterviewSessionRead(
         id=session.id,
@@ -118,19 +174,21 @@ def serialize_session(db: Session, session: InterviewSession) -> InterviewSessio
         capture_mode=session.capture_mode,
         is_demo=session.is_demo,
         started_at=session.started_at,
+        paused_at=session.paused_at,
         completed_at=session.completed_at,
         created_at=session.created_at,
         updated_at=session.updated_at,
         suggested_prompts=prompts,
         qa_entries=qa_entries,
         transcript=transcript,
+        adaptive_state=adaptive_state,
     )
 
 
 def create_interview_session(
     db: Session, payload: InterviewSessionCreate
 ) -> InterviewSessionRead:
-    """Create a structured interview session for an existing worker."""
+    """Create a structured interview session and extract initial facts."""
     worker = db.get(WorkerProfile, payload.worker_id)
     if worker is None:
         raise NotFoundError(f"Worker profile {payload.worker_id} was not found.")
@@ -159,6 +217,7 @@ def create_interview_session(
     db.flush()
 
     _rebuild_transcript(db, session)
+    _recompute_and_persist_adaptive_state(db, session)
     return get_interview_session(db, session.id)
 
 
@@ -190,7 +249,7 @@ def list_interview_sessions(
 
 
 def get_interview_session(db: Session, session_id: int) -> InterviewSessionRead:
-    """Retrieve a single interview session with Q&A entries and transcript."""
+    """Retrieve a single interview session with Q&A entries, transcript, and adaptive state."""
     stmt = (
         select(InterviewSession)
         .where(InterviewSession.id == session_id)
@@ -209,12 +268,15 @@ def get_interview_session(db: Session, session_id: int) -> InterviewSessionRead:
 def append_interview_qa(
     db: Session, session_id: int, payload: InterviewQACreate
 ) -> InterviewSessionRead:
-    """Append a Q&A turn and deterministically update the session transcript."""
+    """Append a Q&A turn, update transcript, and recompute adaptive interview state."""
     session = db.get(InterviewSession, session_id)
     if session is None:
         raise NotFoundError(f"Interview session {session_id} was not found.")
     if session.status == "archived":
         raise ConflictError("Cannot add answers to an archived interview session.")
+    if session.status == "paused":
+        session.status = "in_progress"
+        session.paused_at = None
 
     max_seq = db.scalar(
         select(func.coalesce(func.max(InterviewQA.sequence_no), 0)).where(
@@ -239,13 +301,14 @@ def append_interview_qa(
     db.flush()
 
     _rebuild_transcript(db, session)
+    _recompute_and_persist_adaptive_state(db, session)
     return get_interview_session(db, session.id)
 
 
 def update_interview_qa(
     db: Session, session_id: int, qa_id: int, payload: InterviewQAUpdate
 ) -> InterviewSessionRead:
-    """Edit an existing answer while preserving ``original_answer_text``."""
+    """Edit an existing answer while preserving original wording and revision history."""
     session = db.get(InterviewSession, session_id)
     if session is None:
         raise NotFoundError(f"Interview session {session_id} was not found.")
@@ -263,18 +326,74 @@ def update_interview_qa(
 
     if not entry.original_answer_text:
         entry.original_answer_text = entry.answer_text
-    entry.answer_text = payload.answer_text.strip()
+
+    previous_text = entry.answer_text
+    new_text = payload.answer_text.strip()
+
+    rev_count = int(
+        db.scalar(
+            select(func.count())
+            .select_from(InterviewAnswerRevision)
+            .where(InterviewAnswerRevision.qa_id == entry.id)
+        )
+        or 0
+    )
+    db.add(
+        InterviewAnswerRevision(
+            session_id=session.id,
+            qa_id=entry.id,
+            revision_no=rev_count + 1,
+            previous_text=previous_text,
+            new_text=new_text,
+            reason="Worker correction",
+        )
+    )
+
+    entry.answer_text = new_text
     if payload.status_tag is not None:
         entry.status_tag = payload.status_tag
         entry.is_skipped = payload.status_tag == "skipped"
 
     db.flush()
     _rebuild_transcript(db, session)
+    _recompute_and_persist_adaptive_state(db, session)
+    return get_interview_session(db, session.id)
+
+
+def pause_interview_session(db: Session, session_id: int) -> InterviewSessionRead:
+    """Pause an interview session cleanly while persisting all adaptive state."""
+    session = db.get(InterviewSession, session_id)
+    if session is None:
+        raise NotFoundError(f"Interview session {session_id} was not found.")
+    if session.status in ("completed", "archived"):
+        raise ConflictError(f"Cannot pause a {session.status} interview session.")
+
+    session.status = "paused"
+    session.paused_at = datetime.now(timezone.utc)
+    db.flush()
+    _recompute_and_persist_adaptive_state(db, session)
+    return get_interview_session(db, session.id)
+
+
+def resume_interview_session(db: Session, session_id: int) -> InterviewSessionRead:
+    """Resume a paused interview session without repeating answered questions."""
+    session = db.get(InterviewSession, session_id)
+    if session is None:
+        raise NotFoundError(f"Interview session {session_id} was not found.")
+    if session.status == "archived":
+        raise ConflictError("Archived interview sessions cannot be resumed.")
+
+    if session.status == "paused":
+        session.status = "in_progress"
+        session.paused_at = None
+        db.flush()
+
+    _recompute_and_persist_adaptive_state(db, session)
     return get_interview_session(db, session.id)
 
 
 def complete_interview_session(db: Session, session_id: int) -> InterviewSessionRead:
-    """Mark an interview session as completed and finalize its deterministic transcript."""
+    """Mark an interview session completed and finalize transcript and adaptive state."""
     session = db.get(InterviewSession, session_id)
     if session is None:
         raise NotFoundError(f"Interview session {session_id} was not found.")
@@ -286,44 +405,56 @@ def complete_interview_session(db: Session, session_id: int) -> InterviewSession
     db.flush()
 
     _rebuild_transcript(db, session)
+    _recompute_and_persist_adaptive_state(db, session)
     return get_interview_session(db, session.id)
 
 
+def _as_list(val: Any) -> List[str]:
+    if isinstance(val, list):
+        return [str(v) for v in val if str(v).strip()]
+    if isinstance(val, str) and val.strip():
+        return [val.strip()]
+    return []
+
+
 def generate_guide_from_session(db: Session, session_id: int) -> KnowledgeGuideRead:
-    """Deterministically structure a draft knowledge guide from an interview session."""
+    """Deterministically structure a draft knowledge guide from adaptive interview state."""
     session_read = get_interview_session(db, session_id)
     trade = db.get(TradeCategory, session_read.trade_id)
+    known = session_read.adaptive_state.known_facts if session_read.adaptive_state else {}
 
-    symptoms: List[str] = []
-    tools_required: List[str] = []
-    safety_warnings: List[str] = []
-    observations: List[str] = []
-    steps: List[GuideStep] = []
-    verification_parts: List[str] = []
+    is_elec = bool(trade and trade.slug == "electrical-work")
+    equipment = (
+        str(known.get("electrical_system" if is_elec else "vehicle_make_model") or "")
+        or session_read.equipment_or_vehicle
+    )
+    problem_desc = (
+        str(known.get("observed_fault" if is_elec else "problem_description") or "")
+        or session_read.initial_problem
+    )
+    conditions = str(
+        known.get("operating_conditions_load" if is_elec else "conditions_and_speed") or ""
+    )
+    symptoms = _as_list(known.get("symptoms"))
+    possible_causes = _as_list(
+        known.get("suspected_causes" if is_elec else "possible_causes")
+    )
+    observations = _as_list(
+        known.get("previous_observations" if is_elec else "diagnostic_observations")
+    )
+    confirmed_findings = _as_list(known.get("confirmed_findings"))
+    tools_required = _as_list(known.get("tools_and_equipment"))
+    safety_warnings = _as_list(known.get("safety_precautions"))
 
-    for qa in session_read.qa_entries:
-        if qa.is_skipped or qa.status_tag in ("skipped", "unknown"):
-            continue
-        text = qa.answer_text.strip()
-        q_lower = f"{qa.question_key} {qa.question_text}".lower()
-
-        if any(word in q_lower for word in ("symptom", "sound", "fault", "behavior", "tripping")):
-            symptoms.append(text)
-        elif any(word in q_lower for word in ("tool", "spanner", "gauge", "multimeter", "spare")):
-            tools_required.extend([item.strip() for item in re.split(r"[,;\n]+", text) if item.strip()])
-        elif any(word in q_lower for word in ("safety", "ppe", "lockout", "precaution", "isolation")):
-            safety_warnings.append(text)
-        elif any(word in q_lower for word in ("verify", "road-test", "polarity", "stability", "test")):
-            verification_parts.append(text)
-        else:
-            observations.append(text)
-            steps.append(
-                GuideStep(
-                    step_number=len(steps) + 1,
-                    instruction=text,
-                    check_point=f"Captured from Q{qa.sequence_no}",
-                )
-            )
+    raw_steps = _as_list(known.get("work_performed" if is_elec else "repair_steps"))
+    steps: List[GuideStep] = [
+        GuideStep(
+            step_number=idx + 1,
+            instruction=step_text,
+            check_point="Captured from adaptive interview",
+        )
+        for idx, step_text in enumerate(raw_steps)
+    ]
 
     if not steps and session_read.initial_problem:
         steps.append(
@@ -334,32 +465,41 @@ def generate_guide_from_session(db: Session, session_id: int) -> KnowledgeGuideR
             )
         )
 
-    if trade and trade.slug == "electrical-work" and not safety_warnings:
+    if is_elec and not safety_warnings:
         safety_warnings.append(
-            "Isolate main supply and verify zero voltage before inspecting conductors. Never work on energized circuits."
+            "Isolate main supply only if safe for a competent person and verify zero voltage before inspecting conductors. Apprentices must never work on energized circuits."
         )
+
+    if session_read.adaptive_state and session_read.adaptive_state.safety_alert.level == "critical":
+        crit_msg = session_read.adaptive_state.safety_alert.warning_message
+        if crit_msg and crit_msg not in safety_warnings:
+            safety_warnings.insert(0, crit_msg)
+
+    verification_notes = str(
+        known.get("verification" if is_elec else "post_repair_verification") or ""
+    )
 
     payload = KnowledgeGuideCreate(
         title=session_read.topic,
         summary=(
-            session_read.initial_problem
-            or f"Draft structured from deterministic local interview session #{session_read.id}."
+            problem_desc
+            or f"Draft structured from adaptive interview session #{session_read.id}."
         ),
-        equipment_details=session_read.equipment_or_vehicle,
-        problem_description=session_read.initial_problem,
-        conditions="",
+        equipment_details=equipment,
+        problem_description=problem_desc,
+        conditions=conditions,
         trade_id=session_read.trade_id,
         author_worker_id=session_read.worker_id,
         source_session_id=session_read.id,
         language_code=session_read.language_code,
         origin_type="demo_sample" if session_read.is_demo else "verified_capture",
         symptoms=symptoms,
-        possible_causes=[],
+        possible_causes=possible_causes,
         diagnostic_observations=observations,
-        confirmed_findings=[],
+        confirmed_findings=confirmed_findings,
         tools_required=tools_required,
         safety_warnings=safety_warnings,
         steps=steps,
-        verification_notes=" ".join(verification_parts).strip(),
+        verification_notes=verification_notes,
     )
     return knowledge_service.create_guide(db, payload)

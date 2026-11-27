@@ -73,6 +73,32 @@ def append_interview_qa(
 
 
 @router.post(
+    "/{session_id}/pause",
+    response_model=InterviewSessionRead,
+    summary="Pause interview session",
+)
+def pause_interview_session(
+    session_id: int,
+    db: Session = Depends(get_db),
+) -> InterviewSessionRead:
+    """Pause an active interview session and preserve adaptive state."""
+    return interview_engine.pause_interview_session(db, session_id)
+
+
+@router.post(
+    "/{session_id}/resume",
+    response_model=InterviewSessionRead,
+    summary="Resume paused interview session",
+)
+def resume_interview_session(
+    session_id: int,
+    db: Session = Depends(get_db),
+) -> InterviewSessionRead:
+    """Resume a paused interview session without repeating answered questions."""
+    return interview_engine.resume_interview_session(db, session_id)
+
+
+@router.post(
     "/{session_id}/complete",
     response_model=InterviewSessionRead,
     summary="Complete interview session",
