@@ -39,6 +39,7 @@ class Settings(BaseSettings):
 
     database_url: str = "sqlite:///./data/db/knowledge_rescue.db"
     documents_dir: Path = Path("./data/documents")
+    pdfs_dir: Path | None = None
     max_upload_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)
     allowed_upload_extensions: tuple[str, ...] = (
         ".wav",
@@ -68,6 +69,13 @@ class Settings(BaseSettings):
     def resolved_documents_dir(self) -> Path:
         """Return absolute normalized path for persistent generated/uploaded documents."""
         return self.documents_dir.resolve()
+
+    @property
+    def resolved_pdfs_dir(self) -> Path:
+        """Return absolute normalized path for persistent generated PDFs."""
+        if self.pdfs_dir is not None:
+            return self.pdfs_dir.resolve()
+        return (self.documents_dir / "pdfs").resolve()
 
 
 @lru_cache(maxsize=1)

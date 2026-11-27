@@ -472,6 +472,14 @@ def _apply_sqlite_migrations(manager: DatabaseManager) -> None:
             ("reviewer_role_snapshot", "VARCHAR(64) NOT NULL DEFAULT ''"),
             ("checklist_json", "TEXT NOT NULL DEFAULT '{}'"),
         ],
+        "pdf_documents": [
+            ("revision_id", "INTEGER"),
+            ("language_code", "VARCHAR(16) NOT NULL DEFAULT 'en'"),
+            ("document_mode", "VARCHAR(24) NOT NULL DEFAULT 'original'"),
+            ("approval_status_at_generation", "VARCHAR(32) NOT NULL DEFAULT 'draft'"),
+            ("document_type", "VARCHAR(48) NOT NULL DEFAULT 'motorcycle_guide'"),
+            ("generation_status", "VARCHAR(24) NOT NULL DEFAULT 'completed'"),
+        ],
     }
 
     with manager.engine.begin() as conn:

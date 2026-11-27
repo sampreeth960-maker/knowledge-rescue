@@ -289,6 +289,36 @@ export interface ApprenticeQueryRecord {
   created_at: string;
 }
 
+export type PdfDocumentMode = "original" | "english" | "bilingual";
+
+export interface PdfDocumentRecord {
+  id: number;
+  guide_id: number;
+  revision_id: number | null;
+  revision_number: number;
+  language_code: string;
+  document_mode: PdfDocumentMode | string;
+  file_name: string;
+  file_size_bytes: number;
+  sha256_checksum: string;
+  page_count: number;
+  generator_engine: string;
+  approval_status_at_generation: string;
+  document_type: string;
+  generation_status: string;
+  generated_at: string;
+}
+
+export interface PdfDocumentStatusRecord {
+  document_id: number;
+  guide_id: number;
+  revision_number: number;
+  generation_status: string;
+  file_present_on_disk: boolean;
+  sha256_checksum: string;
+  file_size_bytes: number;
+}
+
 export class ApiClientError extends Error {
   status: number;
   code: string;
@@ -548,4 +578,35 @@ export const apiClient = {
       `/api/apprentice/queries${qs ? `?${qs}` : ""}`
     );
   },
+
+  generateGuidePdf: (
+    guideId: number,
+    payload: {
+      revision_number?: number;
+      document_mode: PdfDocumentMode;
+      audience: "master" | "apprentice";
+    }
+  ) =>
+    requestJson<PdfDocumentRecord>(`/api/guides/${guideId}/pdfs`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  listGuidePdfs: (guideId: number, audience: "master" | "apprentice" = "master") =>
+    requestJson<PdfDocumentRecord[]>(
+      audience === "apprentice"
+        ? `/api/apprentice/guides/${guideId}/pdfs`
+        : `/api/guides/${guideId}/pdfs?audience=master`
+    ),
+  getPdfStatus: (documentId: number, audience: "master" | "apprentice" = "master") =>
+    requestJson<PdfDocumentStatusRecord>(
+      `/api/pdfs/${documentId}/status?audience=${audience}`
+    ),
+  getPdfPreviewUrl: (documentId: number, audience: "master" | "apprentice" = "master") =>
+    audience === "apprentice"
+      ? `/api/apprentice/pdfs/${documentId}/preview`
+      : `/api/pdfs/${documentId}/preview?audience=master`,
+  getPdfDownloadUrl: (documentId: number, audience: "master" | "apprentice" = "master") =>
+    audience === "apprentice"
+      ? `/api/apprentice/pdfs/${documentId}/download`
+      : `/api/pdfs/${documentId}/download?audience=master`,
 };

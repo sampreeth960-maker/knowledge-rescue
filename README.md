@@ -40,7 +40,14 @@ To restart later using the existing persistent volumes:
 docker compose up -d
 ```
 
-> **WARNING:** Never run `docker compose down -v` as a routine cleanup command. The `-v` flag deletes the named volumes (`knowledge_rescue_sqlite_data` and `knowledge_rescue_documents_data`) and permanently erases stored knowledge guides and files.
+> **WARNING:** Never run `docker compose down -v` as a routine cleanup command. The `-v` flag deletes the named volumes (`knowledge_rescue_sqlite_data`, `knowledge_rescue_documents_data`, and `knowledge_rescue_pdfs_data`) and permanently erases stored knowledge guides, SQLite metadata, and generated PDFs.
+
+## Persistent PDF Storage & Backup (Phase 6)
+
+- Generated A4 PDFs are stored on the persistent Docker volume `knowledge_rescue_pdfs_data` mounted at `/srv/storage/pdfs`, while metadata (`sha256_checksum`, `file_size_bytes`, `revision_id`, `approval_status_at_generation`) is stored in SQLite (`knowledge_rescue_sqlite_data`).
+- Container restarts (`docker compose stop` / `docker compose up -d`) and image rebuilds (`docker compose up --build`) preserve both the SQLite database and previously generated PDF files.
+- Approved revision PDFs retain a stable record and historical revisions are never overwritten when new revisions are approved.
+- To back up both SQLite and generated PDFs without stopping volumes, copy `/data/db` and `/srv/storage/pdfs` from the running `backend` container or snapshot the named Docker volumes.
 
 ## Local Development (Without Docker)
 

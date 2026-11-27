@@ -234,6 +234,7 @@ describe("Knowledge Rescue Phase 2 UI", () => {
     vi.spyOn(apiClient, "getGuide").mockResolvedValue(mockGuides[0]);
     vi.spyOn(apiClient, "getGuideRevisions").mockResolvedValue([]);
     vi.spyOn(apiClient, "getGuideApprovalLogs").mockResolvedValue([]);
+    vi.spyOn(apiClient, "listGuidePdfs").mockResolvedValue([]);
     vi.spyOn(apiClient, "getApprenticeGuides").mockResolvedValue(
       mockGuides.filter((g) => g.status === "approved")
     );
@@ -264,7 +265,7 @@ describe("Knowledge Rescue Phase 2 UI", () => {
       ["/master/guide/1", /Commuter Motorcycle Clutch Slip Inspection/i],
       ["/master/guide/1/edit", /Edit:/i],
       ["/master/guide/1/approve", /Approval Review:/i],
-      ["/pdf/1", /Printable A4 Document Preview/i],
+      ["/pdf/1", /Server-Side PDF Generation & Preview/i],
       ["/library", /Knowledge Library/i],
       ["/apprentice", /Apprentice Learning Home/i],
       ["/apprentice/assistant", /Apprentice Question Assistant/i],

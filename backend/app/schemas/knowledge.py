@@ -135,18 +135,48 @@ class GuideApprovalLogRead(ApiSchema):
     created_at: datetime
 
 
+PdfDocumentMode = Literal["original", "english", "bilingual"]
+PdfAudience = Literal["master", "apprentice"]
+
+
+class PdfDocumentGenerateRequest(ApiSchema):
+    """Request payload to generate a PDF for a guide revision."""
+
+    revision_number: Optional[int] = Field(default=None, ge=1)
+    document_mode: PdfDocumentMode = "original"
+    audience: PdfAudience = "master"
+
+
 class PdfDocumentRead(ApiSchema):
-    """Non-sensitive PDF export metadata."""
+    """Non-sensitive PDF export metadata stored in SQLite."""
 
     id: int
     guide_id: int
+    revision_id: Optional[int] = None
     revision_number: int
+    language_code: str = "en"
+    document_mode: str = "original"
     file_name: str
     file_size_bytes: int
     sha256_checksum: str
     page_count: int
     generator_engine: str
+    approval_status_at_generation: str = "draft"
+    document_type: str = "motorcycle_guide"
+    generation_status: str = "completed"
     generated_at: datetime
+
+
+class PdfDocumentStatusRead(ApiSchema):
+    """Document generation and persistent storage verification status."""
+
+    document_id: int
+    guide_id: int
+    revision_number: int
+    generation_status: str
+    file_present_on_disk: bool
+    sha256_checksum: str
+    file_size_bytes: int
 
 
 class KnowledgeGuideRead(ApiSchema):

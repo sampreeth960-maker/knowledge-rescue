@@ -17,7 +17,6 @@ from app.schemas.knowledge import (
     KnowledgeGuideCreate,
     KnowledgeGuideRead,
     KnowledgeGuideUpdate,
-    PdfDocumentRead,
 )
 from app.services import knowledge_service
 
@@ -122,19 +121,6 @@ def list_guide_approval_logs(
 ) -> List[GuideApprovalLogRead]:
     """Retrieve status transition audit records for a knowledge guide."""
     return knowledge_service.list_guide_approval_logs(db, guide_id)
-
-
-@router.get(
-    "/guides/{guide_id}/pdfs",
-    response_model=List[PdfDocumentRead],
-    summary="List PDF export metadata for a guide",
-)
-def list_guide_pdfs(
-    guide_id: int,
-    db: Session = Depends(get_db),
-) -> List[PdfDocumentRead]:
-    """Retrieve generated PDF metadata associated with a guide."""
-    return knowledge_service.list_guide_pdfs(db, guide_id)
 
 
 @router.get(

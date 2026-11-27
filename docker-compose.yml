@@ -9,6 +9,7 @@ services:
       KR_DEBUG: "false"
       KR_DATABASE_URL: sqlite:////data/db/knowledge_rescue.db
       KR_DOCUMENTS_DIR: /data/documents
+      KR_PDFS_DIR: /srv/storage/pdfs
       KR_CORS_ORIGINS: ${KR_CORS_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
       KR_SEED_DEMO_DATA: ${KR_SEED_DEMO_DATA:-true}
       KR_ENABLE_OPTIONAL_AI: "false"
@@ -20,6 +21,7 @@ services:
     volumes:
       - kr_sqlite_data:/data/db
       - kr_documents_data:/data/documents
+      - kr_pdfs_data:/srv/storage/pdfs
     healthcheck:
       test:
         [
@@ -50,3 +52,5 @@ volumes:
     name: knowledge_rescue_sqlite_data
   kr_documents_data:
     name: knowledge_rescue_documents_data
+  kr_pdfs_data:
+    name: knowledge_rescue_pdfs_data

@@ -10,11 +10,12 @@ COPY requirements.txt ./
 RUN pip install --upgrade pip && pip install -r requirements.txt
 
 COPY app ./app
+COPY assets ./assets
 COPY pyproject.toml ./
 
 RUN groupadd --system appgroup && useradd --system --gid appgroup --home /app appuser \
-    && mkdir -p /data/db /data/documents/audio /data/documents/pdfs /data/documents/exports \
-    && chown -R appuser:appgroup /app /data
+    && mkdir -p /data/db /data/documents/audio /data/documents/pdfs /data/documents/exports /srv/storage/pdfs \
+    && chown -R appuser:appgroup /app /data /srv/storage
 
 USER appuser
 

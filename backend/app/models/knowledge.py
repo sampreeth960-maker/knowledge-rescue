@@ -161,14 +161,28 @@ class PdfDocument(Base):
     guide_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("knowledge_guides.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    revision_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("guide_revisions.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     revision_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    language_code: Mapped[str] = mapped_column(String(16), nullable=False, default="en")
+    document_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="original")
     file_name: Mapped[str] = mapped_column(String(180), nullable=False)
     relative_storage_path: Mapped[str] = mapped_column(String(255), nullable=False)
     file_size_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     sha256_checksum: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     page_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     generator_engine: Mapped[str] = mapped_column(
-        String(64), nullable=False, default="deterministic_local"
+        String(64), nullable=False, default="reportlab_uharfbuzz_local"
+    )
+    approval_status_at_generation: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="draft"
+    )
+    document_type: Mapped[str] = mapped_column(
+        String(48), nullable=False, default="motorcycle_guide"
+    )
+    generation_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="completed"
     )
     generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
