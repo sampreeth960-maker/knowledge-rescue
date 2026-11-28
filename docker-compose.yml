@@ -11,7 +11,8 @@ services:
       KR_DOCUMENTS_DIR: /data/documents
       KR_PDFS_DIR: /srv/storage/pdfs
       KR_CORS_ORIGINS: ${KR_CORS_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
-      KR_SEED_DEMO_DATA: ${KR_SEED_DEMO_DATA:-true}
+      KR_AUTH_SECRET_KEY: ${KR_AUTH_SECRET_KEY:-}
+      KR_SEED_DEMO_DATA: ${KR_SEED_DEMO_DATA:-false}
       KR_ENABLE_OPTIONAL_AI: "false"
       KR_OPTIONAL_SPEECH_API_KEY: ""
       KR_OPTIONAL_LLM_API_KEY: ""

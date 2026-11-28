@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.core.errors import ConflictError, NotFoundError
+from app.core.errors import ConflictError, ForbiddenError, NotFoundError, ValidationAppError
 from app.models.interview import (
     InterviewAnswerRevision,
     InterviewQA,
@@ -165,7 +165,10 @@ def serialize_session(db: Session, session: InterviewSession) -> InterviewSessio
     return InterviewSessionRead(
         id=session.id,
         worker_id=session.worker_id,
+        master_name=session.master_name or "",
         trade_id=session.trade_id,
+        trade_slug=trade.slug if trade else None,
+        trade_name=trade.name if trade else None,
         language_code=session.language_code,
         topic=session.topic,
         equipment_or_vehicle=session.equipment_or_vehicle,
@@ -186,24 +189,41 @@ def serialize_session(db: Session, session: InterviewSession) -> InterviewSessio
 
 
 def create_interview_session(
-    db: Session, payload: InterviewSessionCreate
+    db: Session,
+    payload: InterviewSessionCreate,
+    *,
+    default_worker_id: Optional[int] = None,
 ) -> InterviewSessionRead:
-    """Create a structured interview session and extract initial facts."""
-    worker = db.get(WorkerProfile, payload.worker_id)
-    if worker is None:
-        raise NotFoundError(f"Worker profile {payload.worker_id} was not found.")
+    """Create a structured interview session and extract initial facts.
 
-    trade_id = payload.trade_id or worker.trade_id
+    Trade selection is independent of the worker's profile trade so a single
+    Master can document knowledge across all active trades.
+    """
+    target_worker_id = payload.worker_id or default_worker_id
+    if target_worker_id is None:
+        raise ValidationAppError("A valid worker session is required to start an interview.")
+    worker = db.get(WorkerProfile, target_worker_id)
+    if worker is None:
+        raise NotFoundError(f"Worker profile {target_worker_id} was not found.")
+
+    trade_id = payload.trade_id if payload.trade_id is not None else worker.trade_id
     trade = db.get(TradeCategory, trade_id)
     if trade is None:
         raise NotFoundError(f"Trade category {trade_id} was not found.")
+    if not trade.is_active:
+        raise ValidationAppError(f"Trade category '{trade.name}' is not active.")
 
     language_code = payload.language_code or worker.preferred_language_code
     if db.get(Language, language_code) is None:
         raise NotFoundError(f"Language '{language_code}' is not supported.")
 
+    clean_master_name = payload.master_name.strip()
+    if payload.master_name and len(clean_master_name) < 2:
+        raise ValidationAppError("Master Name must be at least 2 characters when provided.")
+
     session = InterviewSession(
         worker_id=worker.id,
+        master_name=clean_master_name,
         trade_id=trade.id,
         language_code=language_code,
         topic=payload.topic.strip(),

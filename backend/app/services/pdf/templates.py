@@ -1,4 +1,4 @@
-"""Trade-specific A4 ReportLab PDF templates for Motorcycle Mechanics & Electrical Work."""
+"""Trade-specific A4 ReportLab PDF templates for all five supported trades."""
 
 from io import BytesIO
 from typing import Any, Dict, List
@@ -15,6 +15,10 @@ from reportlab.platypus import (
 
 from app.models.knowledge import GuideRevision, KnowledgeGuide
 from app.services.pdf.fonts import PALETTE, build_pdf_styles, format_mixed_script_markup
+from app.services.trade_profiles import (
+    STANDARD_TRADE_SAFETY_POLICY,
+    TRADE_FIELD_LABELS,
+)
 
 
 def _has_non_ascii(text: str) -> bool:
@@ -82,9 +86,13 @@ def render_guide_pdf_bytes(
     revision_data: Dict[str, Any],
     document_mode: str,
 ) -> bytes:
-    """Render a complete A4 PDF document for Motorcycle Mechanics or Electrical Work."""
+    """Render a complete trade-specific A4 PDF document for any supported trade."""
     styles = build_pdf_styles()
-    is_elec = bool(guide.trade and guide.trade.slug == "electrical-work")
+    trade_slug = guide.trade.slug if guide.trade else "motorcycle-mechanics"
+    is_elec = trade_slug == "electrical-work"
+    is_carp = trade_slug == "carpentry"
+    is_plumb = trade_slug == "plumbing"
+    is_weld = trade_slug == "welding"
 
     rev_status = revision.approval_status_at_revision
     is_approved_rev = (
@@ -169,7 +177,10 @@ def render_guide_pdf_bytes(
     story.append(Spacer(1, 2 * mm))
 
     # 4. Metadata Grid
-    author_name = guide.author_worker.full_name if guide.author_worker else "Not provided."
+    author_override = (getattr(guide, "author_name_override", "") or "").strip()
+    author_name = author_override or (
+        guide.author_worker.full_name if guide.author_worker else "Not provided."
+    )
     workshop_name = (
         guide.author_worker.workshop.name
         if guide.author_worker and guide.author_worker.workshop
@@ -183,6 +194,27 @@ def render_guide_pdf_bytes(
     )
     created_date = guide.created_at.strftime("%Y-%m-%d %H:%M UTC")
 
+    worker_role_label = {
+        "electrical-work": "Electrician Name",
+        "carpentry": "Carpenter Name",
+        "plumbing": "Plumber Name",
+        "welding": "Welder / Fabricator Name",
+    }.get(trade_slug, "Mechanic Name")
+
+    equip_label = {
+        "electrical-work": "Electrical System",
+        "carpentry": "Wood / Board Material",
+        "plumbing": "Pipe Material & Size",
+        "welding": "Base Metal & Thickness",
+    }.get(trade_slug, "Vehicle Make & Model")
+
+    location_label = {
+        "electrical-work": "Circuit / Equipment Location",
+        "carpentry": "Work Type & Joint Method",
+        "plumbing": "System Location & Fittings",
+        "welding": "Task & Joint Position",
+    }.get(trade_slug, "Problem Location")
+
     meta_rows = [
         [
             _p("Guide ID / Revision", styles["small_label"], bold=True),
@@ -191,7 +223,7 @@ def render_guide_pdf_bytes(
             _p(f"{trade_name} · {rev_status.replace('_', ' ')}", styles["body"]),
         ],
         [
-            _p("Electrician Name" if is_elec else "Mechanic Name", styles["small_label"], bold=True),
+            _p(worker_role_label, styles["small_label"], bold=True),
             _p(author_name, styles["body"]),
             _p("Workshop Name", styles["small_label"], bold=True),
             _p(workshop_name, styles["body"]),
@@ -203,12 +235,34 @@ def render_guide_pdf_bytes(
             _p(approved_date, styles["body"]),
         ],
         [
-            _p("Electrical System" if is_elec else "Vehicle Make & Model", styles["small_label"], bold=True),
+            _p(equip_label, styles["small_label"], bold=True),
             _p(revision.equipment_details or "Not provided.", styles["body"]),
-            _p("Circuit / Equipment Location" if is_elec else "Problem Location", styles["small_label"], bold=True),
+            _p(location_label, styles["small_label"], bold=True),
             _p(revision.circuit_or_location or "Not provided.", styles["body"]),
         ],
     ]
+
+    trade_metadata: Dict[str, Any] = revision_data.get("trade_metadata") or {}
+    if trade_metadata:
+        meta_items = [
+            (TRADE_FIELD_LABELS.get(k, k.replace("_", " ").title()), str(v))
+            for k, v in trade_metadata.items()
+            if str(v).strip()
+        ]
+        for idx in range(0, len(meta_items), 2):
+            k1, v1 = meta_items[idx]
+            if idx + 1 < len(meta_items):
+                k2, v2 = meta_items[idx + 1]
+            else:
+                k2, v2 = "Origin Classification", guide.origin_type.replace("_", " ")
+            meta_rows.append(
+                [
+                    _p(k1, styles["small_label"], bold=True),
+                    _p(v1, styles["body"]),
+                    _p(k2, styles["small_label"], bold=True),
+                    _p(v2, styles["body"]),
+                ]
+            )
 
     if is_elec:
         reviewer_info = (
@@ -242,19 +296,30 @@ def render_guide_pdf_bytes(
     story.append(meta_table)
     story.append(Spacer(1, 4 * mm))
 
-    # 5. Prominent Electrical Safety Block (Mandatory & Never Omitted for Electrical Work)
+    # 5. Prominent Trade Safety Block (Electrical mandatory block + Carpentry/Plumbing/Welding safety boxes)
     safety_warnings = list(revision_data.get("safety_warnings") or [])
-    if is_elec:
-        mandatory_elec_notice = (
-            "ELECTRICAL SAFETY POLICY: Never work on energized circuits. Apprentices and unqualified "
-            "workers must stay clear of live equipment. Only competent, qualified personnel may isolate "
-            "circuits when safe, prove dead with calibrated instruments, and approve electrical guides."
-        )
-        elec_lines = [mandatory_elec_notice] + [
-            w for w in safety_warnings if w != mandatory_elec_notice
+    if is_elec or is_carp or is_plumb or is_weld:
+        policy_banner = {
+            "electrical-work": (
+                "ELECTRICAL SAFETY POLICY: Never work on energized circuits. Apprentices and unqualified "
+                "workers must stay clear of live equipment. Only competent, qualified personnel may isolate "
+                "circuits when safe, prove dead with calibrated instruments, and approve electrical guides."
+            ),
+            "carpentry": STANDARD_TRADE_SAFETY_POLICY["carpentry"],
+            "plumbing": STANDARD_TRADE_SAFETY_POLICY["plumbing"],
+            "welding": STANDARD_TRADE_SAFETY_POLICY["welding"],
+        }[trade_slug]
+        heading_title = {
+            "electrical-work": "MANDATORY ELECTRICAL SAFETY WARNINGS",
+            "carpentry": "CARPENTRY POWER-TOOL, DUST & PPE SAFETY WARNINGS",
+            "plumbing": "PLUMBING PRESSURE, CHEMICAL, CONFINED-SPACE & ELECTRICAL SAFETY",
+            "welding": "WELDING ARC-FLASH, FIRE, FUME & GAS CYLINDER SAFETY",
+        }[trade_slug]
+        safety_lines = [policy_banner] + [
+            w for w in safety_warnings if w != policy_banner
         ]
-        safety_cells = [[_p("MANDATORY ELECTRICAL SAFETY WARNINGS", styles["danger"], bold=True)]]
-        for warn in elec_lines:
+        safety_cells = [[_p(heading_title, styles["danger"], bold=True)]]
+        for warn in safety_lines:
             safety_cells.append([_p(f"• {warn}", styles["warning_body"])])
         safety_table = Table(safety_cells, colWidths=[178 * mm])
         safety_table.setStyle(
@@ -276,7 +341,16 @@ def render_guide_pdf_bytes(
 
     # 6. Core Problem & Operating Conditions
     story.append(
-        _p("Observed Fault" if is_elec else "Problem Description", styles["section_heading"], bold=True)
+        _p(
+            {
+                "electrical-work": "Observed Fault",
+                "carpentry": "Observed Defect or Problem",
+                "plumbing": "Observed Leakage or Blockage",
+                "welding": "Observed Weld Defect or Structural Issue",
+            }.get(trade_slug, "Problem Description"),
+            styles["section_heading"],
+            bold=True,
+        )
     )
     if sources.get("problem_description"):
         story.append(_p(f"Source: {sources['problem_description']}", styles["muted"]))
@@ -284,7 +358,12 @@ def render_guide_pdf_bytes(
 
     story.append(
         _p(
-            "Operating Conditions and Load" if is_elec else "Operating Conditions",
+            {
+                "electrical-work": "Operating Conditions and Load",
+                "carpentry": "Dimensions & Work Conditions",
+                "plumbing": "Water Supply / Drainage Type",
+                "welding": "Welding Process, Equipment & Filler",
+            }.get(trade_slug, "Operating Conditions"),
             styles["section_heading"],
             bold=True,
         )
@@ -310,10 +389,16 @@ def render_guide_pdf_bytes(
             source_note=sources.get("diagnostic_observations", ""),
         )
     )
-    if is_elec:
+    if is_elec or is_carp or is_plumb or is_weld:
+        history_heading = {
+            "electrical-work": "Diagnostic History",
+            "carpentry": "Surface Finishing & Treatment",
+            "plumbing": "Preventive Maintenance Guidance",
+            "welding": "Finishing & Quality Inspection",
+        }[trade_slug]
         story.extend(
             _list_block(
-                "Diagnostic History",
+                history_heading,
                 revision_data.get("diagnostic_history") or [],
                 styles,
                 source_note=sources.get("diagnostic_history", ""),
@@ -355,7 +440,12 @@ def render_guide_pdf_bytes(
     ]
     story.extend(
         _list_block(
-            "Work Performed (De-energized Procedure)" if is_elec else "Repair Procedure",
+            {
+                "electrical-work": "Work Performed (De-energized Procedure)",
+                "carpentry": "Work & Finishing Procedure",
+                "plumbing": "Inspection & Repair Procedure",
+                "welding": "Preparation & Welding Procedure",
+            }.get(trade_slug, "Repair Procedure"),
             step_lines,
             styles,
             source_note=sources.get("steps", ""),
@@ -363,7 +453,7 @@ def render_guide_pdf_bytes(
         )
     )
 
-    if not is_elec:
+    if trade_slug == "motorcycle-mechanics":
         story.extend(
             _list_block(
                 "Safety Precautions",
@@ -376,7 +466,12 @@ def render_guide_pdf_bytes(
     # 9. Verification & Missing Information
     story.append(
         _p(
-            "Verification" if is_elec else "Post-Repair Verification",
+            {
+                "electrical-work": "Verification",
+                "carpentry": "Quality & Alignment Verification",
+                "plumbing": "Pressure Testing & Verification",
+                "welding": "Post-Weld Quality Verification",
+            }.get(trade_slug, "Post-Repair Verification"),
             styles["section_heading"],
             bold=True,
         )

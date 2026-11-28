@@ -9,8 +9,10 @@ import {
 } from "react";
 import {
   apiClient,
+  AuthUser,
   DiagnosticsPayload,
   LanguageProfile,
+  setAuthToken,
   TradeProfile,
   WorkerProfile,
   WorkshopProfile,
@@ -41,6 +43,11 @@ interface AppContextValue {
   error: string | null;
   notification: string | null;
   setNotification: (msg: string | null) => void;
+  authUser: AuthUser | null;
+  round2DemoAccess: boolean;
+  enterDemoRole: (role: "master" | "apprentice") => Promise<AuthUser>;
+  loginWithPin: (username: string, pin: string) => Promise<AuthUser>;
+  logoutSession: () => Promise<void>;
   roleMode: AppRoleMode;
   setRoleMode: (role: AppRoleMode) => void;
   selectedTradeSlug: string;
@@ -83,30 +90,71 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [workshops, setWorkshops] = useState<WorkshopProfile[]>([]);
   const [workers, setWorkers] = useState<WorkerProfile[]>([]);
   const [diagnostics, setDiagnostics] = useState<DiagnosticsPayload | null>(null);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [round2DemoAccess, setRound2DemoAccess] = useState<boolean>(false);
 
   const refreshFoundationData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [tradeList, langList, workshopList, workerList, diag] = await Promise.all([
+      const sessionPromise =
+        typeof apiClient.getAuthSession === "function"
+          ? apiClient
+            .getAuthSession()
+            .catch(() => ({ authenticated: false, user: null, round2_demo_access: false }))
+          : Promise.resolve({ authenticated: false, user: null, round2_demo_access: false });
+
+      const [tradeList, langList, diag, sessionState] = await Promise.all([
         apiClient.getTrades(),
         apiClient.getLanguages(),
-        apiClient.getWorkshops(),
-        apiClient.getWorkers(),
         apiClient.getDiagnostics(),
+        sessionPromise,
       ]);
       setTrades(tradeList);
       setLanguages(langList);
-      setWorkshops(workshopList);
-      setWorkers(workerList);
       setDiagnostics(diag);
+      setRound2DemoAccess(Boolean(sessionState.round2_demo_access));
 
-      setActiveWorkerId((prev) => {
-        if (prev !== null && workerList.some((w) => w.id === prev)) {
-          return prev;
+      let user = sessionState.authenticated ? sessionState.user : null;
+      if (
+        !user &&
+        sessionState.round2_demo_access &&
+        typeof apiClient.enterRound2DemoRole === "function"
+      ) {
+        const initialDemoRole =
+          typeof window !== "undefined" && window.location.pathname.startsWith("/apprentice")
+            ? "apprentice"
+            : "master";
+        try {
+          const demoResp = await apiClient.enterRound2DemoRole(initialDemoRole);
+          user = demoResp.user;
+        } catch {
+          user = null;
         }
-        return workerList[0]?.id ?? null;
-      });
+      }
+      setAuthUser(user);
+
+      if (user) {
+        setActiveWorkerId(user.worker_id);
+        if (user.auth_role === "apprentice") {
+          setRoleModeState("apprentice");
+        }
+        if (user.trade_slug) {
+          setSelectedTradeSlugState(user.trade_slug);
+        }
+      }
+
+      if (user && user.auth_role !== "apprentice") {
+        const [workshopList, workerList] = await Promise.all([
+          apiClient.getWorkshops().catch(() => []),
+          apiClient.getWorkers().catch(() => []),
+        ]);
+        setWorkshops(workshopList);
+        setWorkers(workerList);
+      } else {
+        setWorkshops([]);
+        setWorkers([]);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load Knowledge Rescue data.");
     } finally {
@@ -118,8 +166,61 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void refreshFoundationData();
   }, [refreshFoundationData]);
 
+  const enterDemoRole = useCallback(
+    async (role: "master" | "apprentice"): Promise<AuthUser> => {
+      const resp = await apiClient.enterRound2DemoRole(role);
+      setAuthUser(resp.user);
+      setActiveWorkerId(resp.user.worker_id);
+      if (resp.user.auth_role === "apprentice") {
+        setRoleModeState("apprentice");
+      } else {
+        setRoleModeState("master");
+      }
+      if (resp.user.trade_slug) {
+        setSelectedTradeSlugState(resp.user.trade_slug);
+      }
+      await refreshFoundationData();
+      return resp.user;
+    },
+    [refreshFoundationData]
+  );
+
+  const loginWithPin = useCallback(
+    async (username: string, pin: string): Promise<AuthUser> => {
+      const resp = await apiClient.login(username, pin);
+      setAuthUser(resp.user);
+      setActiveWorkerId(resp.user.worker_id);
+      if (resp.user.auth_role === "apprentice") {
+        setRoleModeState("apprentice");
+      } else {
+        setRoleModeState("master");
+      }
+      if (resp.user.trade_slug) {
+        setSelectedTradeSlugState(resp.user.trade_slug);
+      }
+      await refreshFoundationData();
+      return resp.user;
+    },
+    [refreshFoundationData]
+  );
+
+  const logoutSession = useCallback(async () => {
+    await apiClient.logout().catch(() => undefined);
+    setAuthToken(null);
+    setAuthUser(null);
+    setWorkshops([]);
+    setWorkers([]);
+    setRoleModeState("apprentice");
+  }, []);
+
   const setRoleMode = useCallback(
     (nextRole: AppRoleMode) => {
+      if (authUser?.auth_role === "apprentice" && nextRole === "master") {
+        setNotification(
+          "Server-enforced Apprentice sessions cannot switch to Master privileges."
+        );
+        return;
+      }
       setRoleModeState(nextRole);
       const matchingWorker = workers.find((w) =>
         nextRole === "apprentice"
@@ -130,7 +231,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setActiveWorkerId(matchingWorker.id);
       }
     },
-    [workers]
+    [workers, authUser]
   );
 
   const setSelectedTradeSlug = useCallback(
@@ -176,6 +277,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     error,
     notification,
     setNotification,
+    authUser,
+    round2DemoAccess,
+    enterDemoRole,
+    loginWithPin,
+    logoutSession,
     roleMode,
     setRoleMode,
     selectedTradeSlug,

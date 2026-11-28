@@ -110,7 +110,7 @@ export interface InterviewQAEntry {
   question_text: string;
   answer_text: string;
   original_answer_text: string;
-  status_tag: "answered" | "skipped" | "unknown" | string;
+  status_tag: "answered" | "skipped" | "unknown" | "not_applicable" | string;
   is_skipped: boolean;
   audio_relative_path: string | null;
   duration_seconds: number | null;
@@ -134,6 +134,39 @@ export interface AdaptiveQuestion {
   label: string;
   question_text: string;
   reason: string;
+  question_id?: string | null;
+  category?: string | null;
+  importance_level?: string | null;
+  safety_classification?: string | null;
+  question_intent?: string | null;
+  expected_information?: string | null;
+}
+
+export interface CompletenessDimension {
+  key: string;
+  label: string;
+  status:
+    | "provided"
+    | "not_provided"
+    | "uncertain"
+    | "conflicting"
+    | "requires_expert_verification";
+  summary: string;
+  expert_verification_required: boolean;
+}
+
+export interface CompletenessAssessment {
+  dimensions: CompletenessDimension[];
+  provided_count: number;
+  not_provided_count: number;
+  uncertain_count: number;
+  conflicting_count: number;
+  expert_verification_count: number;
+  critical_gaps: string[];
+  technical_correctness_verified: boolean;
+  completeness_note: string;
+  bank_total_questions: number;
+  bank_asked_count: number;
 }
 
 export interface UnclearFact {
@@ -166,6 +199,8 @@ export interface AdaptiveInterviewState {
   questions_awaiting: AdaptiveQuestion[];
   unknown_fields: string[];
   skipped_fields: string[];
+  not_applicable_fields?: string[];
+  asked_bank_question_ids?: string[];
   confidence_scores: Record<string, number>;
   original_statements: Array<Record<string, unknown>>;
   correction_history: Array<Record<string, unknown>>;
@@ -174,12 +209,17 @@ export interface AdaptiveInterviewState {
   interview_sufficient: boolean;
   completion_percent: number;
   safety_alert: AdaptiveSafetyAlert;
+  completeness_assessment?: CompletenessAssessment | null;
+  safety_disclaimer?: string;
 }
 
 export interface InterviewSession {
   id: number;
   worker_id: number;
+  master_name?: string;
   trade_id: number;
+  trade_slug?: string | null;
+  trade_name?: string | null;
   language_code: string;
   topic: string;
   equipment_or_vehicle: string;
@@ -226,6 +266,7 @@ export interface GuideRevision {
   missing_fields?: string[];
   field_sources?: Record<string, string>;
   correction_history?: Array<Record<string, unknown>>;
+  trade_metadata?: Record<string, unknown>;
   verification_notes: string;
   change_summary: string;
   edited_by_worker_id: number | null;
@@ -303,6 +344,7 @@ export interface ApprenticeAnswerSource {
   tools_required: string[];
   steps: GuideStep[];
   safety_warnings: string[];
+  trade_metadata?: Record<string, unknown>;
   verification_notes: string;
   missing_details: string[];
 }
@@ -314,6 +356,7 @@ export interface ApprenticeAssistantAnswer {
   refusal_message: string;
   direct_answer: string;
   electrical_safety_warning: string;
+  trade_safety_warning?: string;
   critical_hazards: string[];
   language_note: string;
   missing_details: string[];
@@ -365,6 +408,76 @@ export interface PdfDocumentStatusRecord {
   file_size_bytes: number;
 }
 
+export type AuthRole = "master_mechanic" | "electrician_reviewer" | "apprentice";
+
+export interface AuthUser {
+  worker_id: number;
+  username: string;
+  full_name: string;
+  worker_role: string;
+  auth_role: AuthRole;
+  trade_id: number | null;
+  trade_slug: string | null;
+  is_demo: boolean;
+  demo_restricted?: boolean;
+}
+
+export interface AuthSessionState {
+  authenticated: boolean;
+  user: AuthUser | null;
+  round2_demo_access?: boolean;
+}
+
+export interface AuthTokenResponse {
+  access_token: string;
+  token_type: string;
+  user: AuthUser;
+}
+
+export interface DemoAccountInfo {
+  username: string;
+  full_name: string;
+  worker_id: number;
+  worker_role: string;
+  auth_role: AuthRole;
+  trade_slug: string | null;
+  demo_pin_note: string;
+  evaluation_pin?: string;
+  is_evaluation_only?: boolean;
+}
+
+export interface DemoAccountsPayload {
+  accounts: DemoAccountInfo[];
+  limitation_notice: string;
+}
+
+const TOKEN_STORAGE_KEY = "kr.accessToken";
+let memoryAccessToken: string | null = null;
+
+export function getAuthToken(): string | null {
+  if (memoryAccessToken) return memoryAccessToken;
+  try {
+    return typeof window !== "undefined" ? window.sessionStorage.getItem(TOKEN_STORAGE_KEY) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthToken(token: string | null): void {
+  memoryAccessToken = token;
+  try {
+    if (typeof window !== "undefined") {
+      if (token) {
+        window.sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+      } else {
+        window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+      }
+    }
+  } catch {
+    // ignore storage restriction
+  }
+}
+
 export class ApiClientError extends Error {
   status: number;
   code: string;
@@ -377,11 +490,31 @@ export class ApiClientError extends Error {
   }
 }
 
+function getCookie(name: string): string | null {
+  if (typeof document === "undefined") return null;
+  const prefix = `${encodeURIComponent(name)}=`;
+  const parts = document.cookie.split(";");
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      return decodeURIComponent(trimmed.slice(prefix.length));
+    }
+  }
+  return null;
+}
+
 async function requestJson<T>(url: string, options?: RequestInit): Promise<T> {
+  const token = getAuthToken();
+  const method = (options?.method ?? "GET").toUpperCase();
+  const csrfToken =
+    method !== "GET" && method !== "HEAD" && method !== "OPTIONS" ? getCookie("kr_csrf") : null;
   const response = await fetch(url, {
+    credentials: "include",
     ...options,
     headers: {
       Accept: "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}),
       ...(options?.body ? { "Content-Type": "application/json" } : {}),
       ...(options?.headers ?? {}),
     },
@@ -410,13 +543,65 @@ async function requestJson<T>(url: string, options?: RequestInit): Promise<T> {
 }
 
 export const apiClient = {
+  getAuthSession: () => requestJson<AuthSessionState>("/api/auth/session"),
+  enterRound2DemoRole: async (role: "master" | "apprentice"): Promise<AuthTokenResponse> => {
+    const res = await requestJson<AuthTokenResponse>("/api/auth/round2-demo-session", {
+      method: "POST",
+      body: JSON.stringify({ role }),
+    });
+    setAuthToken(res.access_token);
+    return res;
+  },
+  getDemoAccounts: () => requestJson<DemoAccountsPayload>("/api/auth/demo-accounts"),
+  login: async (username: string, pin: string): Promise<AuthTokenResponse> => {
+    const res = await requestJson<AuthTokenResponse>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username, pin }),
+    });
+    setAuthToken(res.access_token);
+    return res;
+  },
+  registerAccount: async (payload: {
+    full_name: string;
+    username: string;
+    pin: string;
+    role?: WorkerRole;
+    trade_id: number;
+    workshop_id?: number | null;
+    preferred_language_code: string;
+    years_experience: number;
+    specialization?: string;
+  }): Promise<AuthTokenResponse> => {
+    const res = await requestJson<AuthTokenResponse>("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    setAuthToken(res.access_token);
+    return res;
+  },
+  provisionAccount: async (payload: {
+    full_name: string;
+    username: string;
+    pin: string;
+    role: WorkerRole;
+    trade_id: number;
+    workshop_id?: number | null;
+    preferred_language_code: string;
+    years_experience: number;
+    specialization?: string;
+  }): Promise<WorkerProfile> =>
+    requestJson<WorkerProfile>("/api/auth/provision", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  logout: async (): Promise<{ message: string }> => {
+    const res = await requestJson<{ message: string }>("/api/auth/logout", { method: "POST" });
+    setAuthToken(null);
+    return res;
+  },
+
   getHealth: () => requestJson<HealthStatus>("/api/health"),
   getDiagnostics: () => requestJson<DiagnosticsPayload>("/api/diagnostics"),
-  resetDemoData: (confirmReset: boolean) =>
-    requestJson<{ message: string }>("/api/diagnostics/reset-demo", {
-      method: "POST",
-      body: JSON.stringify({ confirm_reset: confirmReset }),
-    }),
 
   getTrades: () => requestJson<TradeProfile[]>("/api/trades"),
   getLanguages: () => requestJson<LanguageProfile[]>("/api/languages"),
@@ -485,7 +670,8 @@ export const apiClient = {
   getInterview: (sessionId: number) =>
     requestJson<InterviewSession>(`/api/interviews/${sessionId}`),
   createInterview: (payload: {
-    worker_id: number;
+    worker_id?: number;
+    master_name?: string;
     trade_id?: number;
     language_code?: string;
     topic: string;
@@ -504,8 +690,9 @@ export const apiClient = {
       question_key: string;
       question_text: string;
       answer_text: string;
-      status_tag?: "answered" | "skipped" | "unknown";
+      status_tag?: "answered" | "skipped" | "unknown" | "not_applicable";
       is_skipped?: boolean;
+      duration_seconds?: number;
     }
   ) =>
     requestJson<InterviewSession>(`/api/interviews/${sessionId}/qa`, {
@@ -515,7 +702,10 @@ export const apiClient = {
   updateInterviewQA: (
     sessionId: number,
     qaId: number,
-    payload: { answer_text: string; status_tag?: "answered" | "skipped" | "unknown" }
+    payload: {
+      answer_text: string;
+      status_tag?: "answered" | "skipped" | "unknown" | "not_applicable";
+    }
   ) =>
     requestJson<InterviewSession>(`/api/interviews/${sessionId}/qa/${qaId}`, {
       method: "PATCH",

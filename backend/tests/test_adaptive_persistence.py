@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from app.db.init_db import init_database
 from app.db.session import DatabaseManager, reset_db_manager
 from app.main import create_app
+from tests.conftest import auth_login
 
 
 def _setup_worker_and_trades(client: TestClient) -> tuple[int, int, int]:
@@ -85,6 +86,7 @@ def test_pause_resume_and_persistence_across_restart_without_duplicate_questions
     app1 = create_app(settings)
 
     with TestClient(app1) as c1:
+        auth_login(c1, "master_moto", settings.demo_master_pin)
         worker_id, moto_id, _ = _setup_worker_and_trades(c1)
         created = c1.post(
             "/api/interviews",
@@ -127,6 +129,7 @@ def test_pause_resume_and_persistence_across_restart_without_duplicate_questions
     reset_db_manager()
     app2 = create_app(settings)
     with TestClient(app2) as c2:
+        auth_login(c2, "master_moto", settings.demo_master_pin)
         resumed = c2.post(f"/api/interviews/{sid}/resume").json()
         assert resumed["status"] == "in_progress"
         assert q1["question_key"] in resumed["adaptive_state"]["questions_asked"]

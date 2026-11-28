@@ -8,6 +8,7 @@ import {
 } from "../api/client";
 import { AppShell } from "../components/AppShell";
 import { ElectricalSafetyAlert, OriginBadge } from "../components/StatusBadges";
+import { TealLabel } from "../components/TealPrimitives";
 import {
   SpeechRecognitionPanel,
   SpeechSynthesisControls,
@@ -15,7 +16,7 @@ import {
 import { useAppContext } from "../context/AppContext";
 import { useSpeechRecognition } from "../hooks/useSpeechRecognition";
 import { useSpeechSynthesis } from "../hooks/useSpeechSynthesis";
-import { getTradeTerminology } from "../utils/tradeTerminology";
+import { getTradeTerminology, TRADE_METADATA_LABELS } from "../utils/tradeTerminology";
 
 function buildSpokenAnswerText(
   record: ApprenticeQueryRecord,
@@ -56,37 +57,49 @@ function buildSpokenAnswerText(
 
 function SourceAttributionCard({ src }: { src: ApprenticeAnswerSource }) {
   return (
-    <article className="space-y-4 rounded-xl border border-[#E7E5DF] bg-[#F7F6F2]/70 p-4 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#E7E5DF] pb-3">
+    <article className="kr-paper-soft space-y-4 p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#e2e0d6] pb-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded bg-[#758777]/20 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[#374B39]">
+            <span className="rounded-full bg-[#2f7d57]/12 px-2.5 py-0.5 text-[11px] font-medium uppercase tracking-wide text-[#2f7d57]">
               Approved · Revision #{src.revision_number}
             </span>
-            <span className="text-xs text-[#777B80]">{src.trade_name}</span>
+            <span className="text-xs text-[#66726f]">{src.trade_name}</span>
             {src.matched_terms.length > 0 && (
-              <span className="text-[11px] text-[#416B8A]">
+              <span className="text-[11px] text-[#8c7b33]">
                 Matched: {src.matched_terms.join(", ")}
               </span>
             )}
           </div>
-          <h3 className="mt-1.5 font-heading text-lg font-bold text-[#172536]">{src.title}</h3>
-          <p className="mt-0.5 text-xs text-[#777B80]">
+          <h3 className="mt-1.5 text-lg font-medium tracking-tight text-[#10292d]">{src.title}</h3>
+          <p className="mt-0.5 text-xs text-[#66726f]">
             Author: {src.author_name} · Workshop: {src.workshop_name} · Reviewer:{" "}
             {src.reviewer_name || "Qualified Reviewer"}
           </p>
+          {src.trade_metadata && Object.keys(src.trade_metadata).length > 0 && (
+            <div className="flex flex-wrap gap-2 pt-2 text-[11px]">
+              {Object.entries(src.trade_metadata).map(([k, v]) => (
+                <span
+                  key={k}
+                  className="rounded-full border border-[#e2e0d6] bg-white px-2.5 py-0.5 text-[#10292d]"
+                >
+                  <strong>{TRADE_METADATA_LABELS[k] ?? k.replace(/_/g, " ")}:</strong> {String(v)}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap gap-2 text-xs">
           <Link
             to={`/master/guide/${src.guide_id}`}
-            className="rounded-lg border border-[#416B8A] bg-white px-3 py-1.5 font-semibold text-[#416B8A] hover:bg-[#416B8A]/10"
+            className="kr-btn kr-btn-ghost !min-h-[32px] !px-3.5 text-xs"
           >
             Open Full Guide →
           </Link>
           <Link
             to={`/pdf/${src.guide_id}`}
-            className="rounded-lg border border-[#E7E5DF] bg-white px-3 py-1.5 font-semibold text-[#172536] hover:border-[#416B8A]"
+            className="kr-btn kr-btn-lilac !min-h-[32px] !px-3.5 text-xs"
           >
             A4 PDF
           </Link>
@@ -94,15 +107,15 @@ function SourceAttributionCard({ src }: { src: ApprenticeAnswerSource }) {
       </div>
 
       <div className="grid gap-3 text-xs sm:grid-cols-2">
-        <div className="rounded-lg border border-[#E7E5DF] bg-white p-3">
-          <div className="font-semibold text-[#777B80]">Equipment / System</div>
-          <div className="mt-0.5 text-sm text-[#172536]">
+        <div className="rounded-xl border border-[#e2e0d6] bg-white p-3.5">
+          <div className="font-medium text-[#66726f]">Equipment / System</div>
+          <div className="mt-0.5 text-sm text-[#10292d]">
             {src.equipment_details || "Not specified in guide"}
           </div>
         </div>
-        <div className="rounded-lg border border-[#E7E5DF] bg-white p-3">
-          <div className="font-semibold text-[#777B80]">Location / Conditions</div>
-          <div className="mt-0.5 text-sm text-[#172536]">
+        <div className="rounded-xl border border-[#e2e0d6] bg-white p-3.5">
+          <div className="font-medium text-[#66726f]">Location / Conditions</div>
+          <div className="mt-0.5 text-sm text-[#10292d]">
             {[src.circuit_or_location, src.conditions].filter(Boolean).join(" · ") ||
               "Not specified in guide"}
           </div>
@@ -110,8 +123,8 @@ function SourceAttributionCard({ src }: { src: ApprenticeAnswerSource }) {
       </div>
 
       {src.safety_warnings.length > 0 && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3.5 text-sm text-amber-950">
-          <div className="font-heading text-xs font-bold uppercase tracking-wide text-amber-900">
+        <div className="rounded-xl border border-[#8c7b33]/45 bg-[#fcfaf2] p-3.5 text-sm text-[#10292d]">
+          <div className="font-mono text-xs font-bold uppercase tracking-wider text-[#8c7b33]">
             Safety Precautions
           </div>
           <ul className="mt-1 list-disc space-y-1 pl-5">
@@ -123,56 +136,56 @@ function SourceAttributionCard({ src }: { src: ApprenticeAnswerSource }) {
       )}
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <div className="rounded-lg border border-[#E7E5DF] bg-white p-3.5">
-          <div className="font-heading text-xs font-bold uppercase tracking-wide text-[#172536]">
+        <div className="rounded-xl border border-[#e2e0d6] bg-white p-3.5">
+          <div className="text-xs font-semibold uppercase tracking-wide text-[#10292d]">
             Diagnostic Observations
           </div>
           {src.diagnostic_observations.length > 0 ? (
-            <ul className="mt-1.5 list-disc space-y-1 pl-4 text-sm text-[#172536]">
+            <ul className="mt-1.5 list-disc space-y-1 pl-4 text-sm text-[#10292d]">
               {src.diagnostic_observations.map((obs, idx) => (
                 <li key={idx}>{obs}</li>
               ))}
             </ul>
           ) : (
-            <p className="mt-1.5 text-xs text-[#777B80]">
+            <p className="mt-1.5 text-xs text-[#66726f]">
               No separate physical observations recorded.
             </p>
           )}
           {src.diagnostic_history.length > 0 && (
-            <div className="mt-2 border-t border-[#E7E5DF] pt-2 text-xs text-[#777B80]">
+            <div className="mt-2 border-t border-[#e2e0d6] pt-2 text-xs text-[#66726f]">
               <strong>Diagnostic History:</strong> {src.diagnostic_history.join("; ")}
             </div>
           )}
         </div>
 
         <div className="space-y-3">
-          <div className="rounded-lg border border-[#E7E5DF] bg-white p-3.5">
-            <div className="font-heading text-xs font-bold uppercase tracking-wide text-[#416B8A]">
+          <div className="rounded-xl border border-[#cdc8f6] bg-white p-3.5">
+            <div className="text-xs font-semibold uppercase tracking-wide text-[#1e1a44]">
               Possible Causes (Unconfirmed Hypotheses)
             </div>
             {src.possible_causes.length > 0 ? (
-              <ul className="mt-1.5 list-disc space-y-1 pl-4 text-sm text-[#172536]">
+              <ul className="mt-1.5 list-disc space-y-1 pl-4 text-sm text-[#10292d]">
                 {src.possible_causes.map((c, idx) => (
                   <li key={idx}>{c}</li>
                 ))}
               </ul>
             ) : (
-              <p className="mt-1.5 text-xs text-[#777B80]">None listed separately.</p>
+              <p className="mt-1.5 text-xs text-[#66726f]">None listed separately.</p>
             )}
           </div>
 
-          <div className="rounded-lg border border-[#758777]/40 bg-white p-3.5">
-            <div className="font-heading text-xs font-bold uppercase tracking-wide text-[#374B39]">
+          <div className="rounded-xl border border-[#2f7d57]/30 bg-white p-3.5">
+            <div className="text-xs font-semibold uppercase tracking-wide text-[#2f7d57]">
               Confirmed Findings (Verified Diagnosis)
             </div>
             {src.confirmed_findings.length > 0 ? (
-              <ul className="mt-1.5 list-disc space-y-1 pl-4 text-sm text-[#172536]">
+              <ul className="mt-1.5 list-disc space-y-1 pl-4 text-sm text-[#10292d]">
                 {src.confirmed_findings.map((f, idx) => (
                   <li key={idx}>{f}</li>
                 ))}
               </ul>
             ) : (
-              <p className="mt-1.5 text-xs text-[#777B80]">
+              <p className="mt-1.5 text-xs text-[#66726f]">
                 Confirmed findings are not recorded in this approved guide.
               </p>
             )}
@@ -181,36 +194,36 @@ function SourceAttributionCard({ src }: { src: ApprenticeAnswerSource }) {
       </div>
 
       {src.tools_required.length > 0 && (
-        <div className="rounded-lg border border-[#E7E5DF] bg-white p-3.5 text-sm">
-          <span className="font-heading text-xs font-bold uppercase tracking-wide text-[#172536]">
+        <div className="rounded-xl border border-[#e2e0d6] bg-white p-3.5 text-sm">
+          <span className="text-xs font-semibold uppercase tracking-wide text-[#10292d]">
             Tools &amp; Test Instruments:{" "}
           </span>
-          <span className="text-[#172536]">{src.tools_required.join(", ")}</span>
+          <span className="text-[#10292d]">{src.tools_required.join(", ")}</span>
         </div>
       )}
 
-      <div className="rounded-lg border border-[#E7E5DF] bg-white p-3.5">
-        <div className="font-heading text-xs font-bold uppercase tracking-wide text-[#172536]">
+      <div className="rounded-xl border border-[#e2e0d6] bg-white p-3.5">
+        <div className="text-xs font-semibold uppercase tracking-wide text-[#10292d]">
           Documented Procedure Steps
         </div>
         {src.steps.length > 0 ? (
-          <ol className="mt-1.5 list-decimal space-y-1.5 pl-5 text-sm text-[#172536]">
+          <ol className="mt-1.5 list-decimal space-y-1.5 pl-5 text-sm text-[#10292d]">
             {src.steps.map((s) => (
               <li key={s.step_number}>
                 <span>{s.instruction}</span>
                 {s.check_point && (
-                  <span className="ml-1.5 text-xs text-[#777B80]">({s.check_point})</span>
+                  <span className="ml-1.5 text-xs text-[#66726f]">({s.check_point})</span>
                 )}
               </li>
             ))}
           </ol>
         ) : (
-          <p className="mt-1.5 text-xs text-[#777B80]">
+          <p className="mt-1.5 text-xs text-[#66726f]">
             No step-by-step repair instructions are available for this query.
           </p>
         )}
         {src.verification_notes && (
-          <p className="mt-2 border-t border-[#E7E5DF] pt-2 text-xs text-[#374B39]">
+          <p className="mt-2 border-t border-[#e2e0d6] pt-2 text-xs text-[#2f7d57]">
             <strong>Verification:</strong> {src.verification_notes}
           </p>
         )}
@@ -329,6 +342,7 @@ export function ApprenticeAssistantPage() {
   return (
     <AppShell
       title="Apprentice Question Assistant"
+      eyebrow="Stage 04 · Grounded Retrieval"
       subtitle="Answers are retrieved deterministically from approved workshop guides only—never from general-purpose AI reasoning, drafts, pending edits, or demo samples."
       breadcrumbs={[
         { label: "Apprentice", to: "/apprentice" },
@@ -337,25 +351,24 @@ export function ApprenticeAssistantPage() {
     >
       <div
         role="note"
-        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#416B8A]/30 bg-white px-4 py-3 text-xs text-[#172536] shadow-sm"
+        className="kr-paper flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-xs text-[#10292d]"
       >
         <div>
-          <strong className="text-[#416B8A]">Stored Workshop Knowledge Only:</strong> Uses local
+          <strong className="text-[#0f3238]">Stored Workshop Knowledge Only:</strong> Uses local
           deterministic keyword and symptom retrieval over verified approved guides (no external
-          LLMs). Conversation history is saved for learning review and never converted into unverified guides.
+          LLMs). Conversation history is saved for learning review and never converted into
+          unverified guides.
         </div>
         <div className="flex flex-wrap gap-1.5">
           {trades
-            .filter((t) => t.slug === "motorcycle-mechanics" || t.slug === "electrical-work")
+            .filter((t) => t.is_active)
             .map((t) => (
               <button
                 key={t.id}
                 type="button"
                 onClick={() => setSelectedTradeSlug(t.slug)}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                  activeTrade?.id === t.id
-                    ? "bg-[#172536] text-white"
-                    : "border border-[#E7E5DF] bg-[#F7F6F2] text-[#172536]"
+                className={`kr-btn !min-h-[30px] !px-3 text-xs ${
+                  activeTrade?.id === t.id ? "kr-btn-dark" : "kr-btn-ghost"
                 }`}
               >
                 {t.name}
@@ -364,12 +377,22 @@ export function ApprenticeAssistantPage() {
         </div>
       </div>
 
-      <ElectricalSafetyAlert texts={extraAlertTexts} isElectrician={terminology.isElectrician} />
+      <ElectricalSafetyAlert
+        texts={extraAlertTexts}
+        isElectrician={terminology.isElectrician}
+        tradeSlug={activeTrade?.slug}
+      />
 
-      <section className="rounded-xl border border-[#E7E5DF] bg-white p-5 shadow-sm sm:p-6">
+      <section className="kr-paper p-6">
+        <div className="mb-4">
+          <TealLabel>Voice &amp; Text Query</TealLabel>
+        </div>
         <form onSubmit={handleSubmit} className="space-y-4">
           {error && (
-            <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">
+            <div
+              role="alert"
+              className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-900"
+            >
               {error}
             </div>
           )}
@@ -377,6 +400,7 @@ export function ApprenticeAssistantPage() {
           <SpeechRecognitionPanel
             title={`Ask a ${terminology.displayName} Question (Voice or Typed Fallback)`}
             recognition={recognition}
+            tradeSlug={terminology.slug}
             placeholder="Speak or type: clutch slip burning smell uphill, or RCCB trips on wet socket..."
             showConfirmCheckbox={false}
           />
@@ -385,19 +409,19 @@ export function ApprenticeAssistantPage() {
             <button
               type="submit"
               disabled={submitting || !recognition.finalTranscript.trim()}
-              className="rounded-lg bg-[#172536] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#172536]/90 disabled:opacity-50"
+              className="kr-btn kr-btn-dark"
             >
               {submitting ? "Searching Approved Guides..." : "Ask Grounded Question"}
             </button>
-            <span className="text-xs text-[#777B80]">
-              Active Language: <strong>{selectedLanguageCode.toUpperCase()}</strong> ·{" "}
-              Approved guides available: <strong>{approvedGuides.length}</strong>
+            <span className="font-mono text-[11px] text-[#66726f]">
+              Active Language: <strong className="text-[#10292d]">{selectedLanguageCode.toUpperCase()}</strong> ·{" "}
+              Approved guides available: <strong className="text-[#10292d]">{approvedGuides.length}</strong>
             </span>
           </div>
         </form>
 
-        <div className="mt-4">
-          <div className="text-xs font-semibold text-[#777B80]">Suggested Questions:</div>
+        <div className="mt-5 border-t border-[#e2e0d6] pt-4">
+          <div className="text-xs font-medium text-[#66726f]">Suggested Questions:</div>
           <div className="mt-2 flex flex-wrap gap-2">
             {terminology.suggestedQuickQuestions.map((q) => (
               <button
@@ -407,7 +431,7 @@ export function ApprenticeAssistantPage() {
                   recognition.updateTranscript(q);
                   void runQuery(q);
                 }}
-                className="rounded-lg border border-[#E7E5DF] bg-[#F7F6F2] px-3 py-1.5 text-left text-xs font-medium text-[#172536] hover:border-[#416B8A]"
+                className="rounded-full border border-[#e2e0d6] bg-[#faf9f6] px-3.5 py-1.5 text-left text-xs font-medium text-[#10292d] transition hover:border-[#0f3238]"
               >
                 {q}
               </button>
@@ -417,24 +441,21 @@ export function ApprenticeAssistantPage() {
       </section>
 
       {queryRecord && (
-        <section
-          aria-label="Assistant Answer"
-          className="space-y-4 rounded-xl border border-[#E7E5DF] bg-white p-5 shadow-sm sm:p-6"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F7F6F2] px-4 py-3">
+        <section aria-label="Assistant Answer" className="kr-paper space-y-4 p-6">
+          <div className="kr-paper-soft flex flex-wrap items-center justify-between gap-2 px-4 py-3">
             <div>
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#777B80]">
+              <div className="font-mono text-[10.5px] font-semibold uppercase tracking-wide text-[#66726f]">
                 Apprentice Question ({queryRecord.language_code.toUpperCase()})
               </div>
-              <div className="text-sm font-semibold text-[#172536]">
+              <div className="text-sm font-medium text-[#10292d]">
                 &ldquo;{queryRecord.query_text}&rdquo;
               </div>
             </div>
             <span
-              className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
+              className={`rounded-full px-3 py-1 text-xs font-medium ${
                 isRefusal
-                  ? "bg-amber-100 text-amber-900"
-                  : "bg-[#758777]/20 text-[#374B39]"
+                  ? "bg-[#8c7b33]/15 text-[#8c7b33]"
+                  : "bg-[#2f7d57]/12 text-[#2f7d57]"
               }`}
             >
               {isRefusal ? "No Approved Match" : "Verified Approved Match"}
@@ -451,46 +472,61 @@ export function ApprenticeAssistantPage() {
           {structured?.electrical_safety_warning && (
             <div
               role="alert"
-              className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-950"
+              className="rounded-2xl border border-red-300 bg-red-50 p-4 text-sm text-red-950"
             >
-              <div className="font-heading text-xs font-bold uppercase tracking-wide text-red-900">
+              <div className="font-mono text-xs font-bold uppercase tracking-wider text-red-900">
                 Immediate Electrical Hazard &amp; Safety Instruction
               </div>
               <p className="mt-1 font-medium">{structured.electrical_safety_warning}</p>
             </div>
           )}
 
+          {structured?.trade_safety_warning && (
+            <div
+              role="alert"
+              className="rounded-2xl border border-[#8c7b33]/50 bg-[#fcfaf2] p-4 text-sm text-[#10292d]"
+            >
+              <div className="font-mono text-xs font-bold uppercase tracking-wider text-[#8c7b33]">
+                {terminology.safetyHeading}
+              </div>
+              <p className="mt-1 font-medium">{structured.trade_safety_warning}</p>
+            </div>
+          )}
+
           {structured?.language_note && (
-            <div className="rounded-lg border border-[#416B8A]/30 bg-[#F7F6F2] p-3 text-xs text-[#172536]">
+            <div className="kr-paper-soft p-3.5 text-xs text-[#10292d]">
               <strong>Language Note:</strong> {structured.language_note}
             </div>
           )}
 
           {isRefusal ? (
-            <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-5">
-              <div className="font-heading text-base font-bold text-amber-950">
+            <div
+              role="status"
+              className="rounded-2xl border border-[#8c7b33]/40 bg-[#fcfaf2] p-5"
+            >
+              <div className="text-base font-semibold text-[#8c7b33]">
                 Explicit Refusal — No Approved {terminology.displayName} Guide Found
               </div>
-              <p className="mt-1.5 text-sm text-amber-900">
+              <p className="mt-1.5 text-sm text-[#10292d]">
                 {structured?.refusal_message || queryRecord.response_summary}
               </p>
             </div>
           ) : structured ? (
             <div className="space-y-4">
-              <div className="rounded-xl border border-[#758777]/40 bg-[#758777]/5 p-4">
-                <div className="text-xs font-semibold uppercase tracking-wide text-[#374B39]">
+              <div className="rounded-2xl border border-[#2f7d57]/30 bg-[#2f7d57]/5 p-4">
+                <div className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#2f7d57]">
                   Grounded Answer
                 </div>
-                <p className="mt-1 text-sm leading-relaxed text-[#172536]">
+                <p className="mt-1.5 text-sm leading-relaxed text-[#10292d]">
                   {structured.direct_answer}
                 </p>
-                <p className="mt-2 text-[11px] text-[#777B80]">{structured.transparent_notice}</p>
+                <p className="mt-2 text-[11px] text-[#66726f]">{structured.transparent_notice}</p>
               </div>
 
               {structured.missing_details.length > 0 && (
-                <div className="rounded-lg border border-[#E7E5DF] bg-[#F7F6F2] p-3.5 text-xs text-[#172536]">
-                  <strong className="text-[#416B8A]">Missing / Unrecorded Details:</strong>
-                  <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[#777B80]">
+                <div className="kr-paper-soft p-3.5 text-xs text-[#10292d]">
+                  <strong className="text-[#8c7b33]">Missing / Unrecorded Details:</strong>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[#66726f]">
                     {structured.missing_details.map((detail, idx) => (
                       <li key={idx}>{detail}</li>
                     ))}
@@ -499,7 +535,7 @@ export function ApprenticeAssistantPage() {
               )}
 
               <div className="space-y-4">
-                <h2 className="font-heading text-base font-bold text-[#172536]">
+                <h2 className="text-base font-semibold tracking-tight text-[#10292d]">
                   Source Guide Attribution ({structured.sources.length})
                 </h2>
                 {structured.sources.map((src) => (
@@ -511,28 +547,28 @@ export function ApprenticeAssistantPage() {
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <span className="text-xs font-semibold uppercase tracking-wider text-[#374B39]">
+                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#2f7d57]">
                     Grounded in Approved Guide
                   </span>
-                  <h2 className="mt-1 font-heading text-xl font-bold text-[#172536]">
+                  <h2 className="mt-1 text-xl font-medium tracking-tight text-[#10292d]">
                     {matchedGuide.title}
                   </h2>
                 </div>
                 <OriginBadge originType={matchedGuide.origin_type} isDemo={matchedGuide.is_demo} />
               </div>
 
-              <p className="text-sm text-[#172536]">
+              <p className="text-sm text-[#10292d]">
                 {activeRev.problem_description || matchedGuide.summary}
               </p>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E7E5DF] pt-3 text-xs text-[#777B80]">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#e2e0d6] pt-3 text-xs text-[#66726f]">
                 <span>
                   Attribution: {matchedGuide.author_name ?? "Senior Technician"} · Approved Rev{" "}
                   {matchedGuide.approved_revision_number}
                 </span>
                 <Link
                   to={`/master/guide/${matchedGuide.id}`}
-                  className="font-semibold text-[#416B8A] hover:underline"
+                  className="font-medium text-[#0f3238] hover:underline"
                 >
                   Open Full Guide →
                 </Link>
@@ -543,12 +579,12 @@ export function ApprenticeAssistantPage() {
       )}
 
       <div className="grid gap-6 lg:grid-cols-12">
-        <section className="rounded-xl border border-[#E7E5DF] bg-white p-6 shadow-sm lg:col-span-7">
-          <h2 className="font-heading text-base font-bold text-[#172536]">
+        <section className="kr-paper p-6 lg:col-span-7">
+          <h2 className="text-base font-semibold tracking-tight text-[#10292d]">
             Related Approved Guides ({approvedGuides.length})
           </h2>
           {approvedGuides.length === 0 ? (
-            <p className="mt-2 text-sm text-[#777B80]">
+            <p className="mt-2 text-sm text-[#66726f]">
               No approved guides published for this trade yet. Draft, pending, archived, and demo
               guides are excluded.
             </p>
@@ -557,19 +593,22 @@ export function ApprenticeAssistantPage() {
               {approvedGuides.map((g) => (
                 <div
                   key={g.id}
-                  className="flex flex-col justify-between rounded-lg border border-[#E7E5DF] bg-[#F7F6F2] p-3.5 text-sm"
+                  className="kr-paper-soft flex flex-col justify-between p-4 text-sm"
                 >
                   <div>
-                    <div className="font-semibold text-[#172536]">{g.title}</div>
-                    <div className="mt-0.5 text-xs text-[#777B80]">
+                    <div className="font-medium text-[#10292d]">{g.title}</div>
+                    <div className="mt-0.5 text-xs text-[#66726f]">
                       {g.trade_name} · Approved Rev {g.approved_revision_number}
                     </div>
                   </div>
-                  <div className="mt-2.5 flex gap-3 text-xs font-semibold">
-                    <Link to={`/master/guide/${g.id}`} className="text-[#416B8A] hover:underline">
+                  <div className="mt-2.5 flex gap-3 text-xs font-medium">
+                    <Link
+                      to={`/master/guide/${g.id}`}
+                      className="text-[#0f3238] hover:underline"
+                    >
                       Open Guide
                     </Link>
-                    <Link to={`/pdf/${g.id}`} className="text-[#172536] hover:underline">
+                    <Link to={`/pdf/${g.id}`} className="text-[#8c7b33] hover:underline">
                       A4 PDF
                     </Link>
                   </div>
@@ -579,15 +618,15 @@ export function ApprenticeAssistantPage() {
           )}
         </section>
 
-        <section className="rounded-xl border border-[#E7E5DF] bg-white p-6 shadow-sm lg:col-span-5">
-          <h2 className="font-heading text-base font-bold text-[#172536]">
+        <section className="kr-paper p-6 lg:col-span-5">
+          <h2 className="text-base font-semibold tracking-tight text-[#10292d]">
             Question History ({history.length})
           </h2>
-          <p className="mt-1 text-xs text-[#777B80]">
+          <p className="mt-1 text-xs text-[#66726f]">
             Persisted apprentice inquiries. Never treated as verified guide content.
           </p>
           {history.length === 0 ? (
-            <p className="mt-3 text-xs text-[#777B80]">No apprentice questions recorded yet.</p>
+            <p className="mt-3 text-xs text-[#66726f]">No apprentice questions recorded yet.</p>
           ) : (
             <ul className="mt-3 space-y-2 text-xs">
               {history.map((item) => (
@@ -598,23 +637,23 @@ export function ApprenticeAssistantPage() {
                       setQueryRecord(item);
                       setMatchedGuide(null);
                     }}
-                    className="w-full rounded-lg border border-[#E7E5DF] bg-[#F7F6F2] p-3 text-left hover:border-[#416B8A]"
+                    className="w-full rounded-xl border border-[#e2e0d6] bg-[#faf9f6] p-3 text-left transition hover:border-[#0f3238]"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-[#172536]">
+                      <span className="font-medium text-[#10292d]">
                         &ldquo;{item.query_text}&rdquo;
                       </span>
                       <span
-                        className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${
                           item.is_refusal || item.matched_guide_id === null
-                            ? "bg-amber-100 text-amber-900"
-                            : "bg-[#758777]/20 text-[#374B39]"
+                            ? "bg-[#8c7b33]/15 text-[#8c7b33]"
+                            : "bg-[#2f7d57]/12 text-[#2f7d57]"
                         }`}
                       >
                         {item.is_refusal || item.matched_guide_id === null ? "Refused" : "Matched"}
                       </span>
                     </div>
-                    <div className="mt-1 truncate text-[#777B80]">
+                    <div className="mt-1 truncate text-[#66726f]">
                       {item.language_code.toUpperCase()} ·{" "}
                       {item.matched_guide_id !== null
                         ? `Approved Guide #${item.matched_guide_id}`

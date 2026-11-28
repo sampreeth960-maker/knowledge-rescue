@@ -23,6 +23,7 @@ class InterviewSession(Base):
     worker_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("worker_profiles.id", ondelete="RESTRICT"), nullable=False, index=True
     )
+    master_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     trade_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("trade_categories.id", ondelete="RESTRICT"), nullable=False, index=True
     )

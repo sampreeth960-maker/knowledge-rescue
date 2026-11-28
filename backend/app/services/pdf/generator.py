@@ -131,7 +131,14 @@ def generate_guide_pdf(
     page_count = len(PdfReader(BytesIO(pdf_bytes)).pages)
 
     trade_slug = guide.trade.slug if guide.trade else "general"
-    doc_type = "electrical_guide" if trade_slug == "electrical-work" else "motorcycle_guide"
+    doc_type_map = {
+        "electrical-work": "electrical_guide",
+        "carpentry": "carpentry_guide",
+        "plumbing": "plumbing_guide",
+        "welding": "welding_guide",
+        "motorcycle-mechanics": "motorcycle_guide",
+    }
+    doc_type = doc_type_map.get(trade_slug, "general_guide")
     filename = f"guide_{guide.id}_rev_{revision.revision_number}_{payload.document_mode}_{uuid4().hex[:8]}.pdf"
     rel_path = f"guide_{guide.id}/{filename}"
 

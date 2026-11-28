@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { apiClient, GuideApprovalLog, KnowledgeGuide } from "../api/client";
 import { AppShell } from "../components/AppShell";
@@ -7,42 +7,9 @@ import {
   GuideStatusBadge,
   OriginBadge,
 } from "../components/StatusBadges";
+import { TealLabel } from "../components/TealPrimitives";
 import { useAppContext } from "../context/AppContext";
 import { getTradeTerminology } from "../utils/tradeTerminology";
-
-interface ChecklistItemDef {
-  key: string;
-  label: string;
-  critical?: boolean;
-}
-
-const MOTORCYCLE_CHECKLIST: ChecklistItemDef[] = [
-  { key: "problem_accurate", label: "Problem description is accurate." },
-  { key: "vehicle_info_correct", label: "Vehicle information is correct." },
-  { key: "observations_recorded", label: "Observations are accurately recorded." },
-  { key: "causes_separated", label: "Possible and confirmed causes are distinguished." },
-  { key: "procedure_reviewed", label: "Repair procedure is reviewed." },
-  { key: "safety_present", label: "Safety precautions are present." },
-  { key: "verification_documented", label: "Verification is documented where available." },
-];
-
-const ELECTRICIAN_CHECKLIST: ChecklistItemDef[] = [
-  { key: "equipment_circuit_reviewed", label: "Electrical equipment and circuit details are reviewed." },
-  { key: "observations_accurate", label: "Observations are accurate." },
-  { key: "causes_separated", label: "Suspected and confirmed causes are separated." },
-  {
-    key: "no_live_circuit_instructions",
-    label: "No unsafe live-circuit instructions are present.",
-    critical: true,
-  },
-  { key: "safety_warnings_correct", label: "Safety warnings are correct.", critical: true },
-  {
-    key: "qualified_electrician_review",
-    label: "Qualified electrician review is completed (apprentices cannot approve).",
-    critical: true,
-  },
-  { key: "verification_documented", label: "Verification is documented where available." },
-];
 
 const QUALIFIED_ELECTRICIAN_ROLES = new Set([
   "experienced_electrician",
@@ -52,15 +19,19 @@ const QUALIFIED_ELECTRICIAN_ROLES = new Set([
 
 export function GuideApprovalPage() {
   const { id } = useParams<{ id: string }>();
-  const { activeWorker, setNotification } = useAppContext();
+  const { authUser, activeWorker, setNotification } = useAppContext();
 
   const [guide, setGuide] = useState<KnowledgeGuide | null>(null);
   const [logs, setLogs] = useState<GuideApprovalLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [submittingTarget, setSubmittingTarget] = useState<
+    "draft" | "pending_review" | "approved" | "archived" | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
   const [checklist, setChecklist] = useState<Record<string, boolean>>({});
   const [notes, setNotes] = useState("");
+  const submitInFlightRef = useRef(false);
 
   const loadData = async (guideId: number) => {
     setLoading(true);
@@ -92,7 +63,7 @@ export function GuideApprovalPage() {
         title="Guide Review & Approval"
         breadcrumbs={[{ label: "Master", to: "/master" }, { label: "Approval" }]}
       >
-        <div className="rounded-xl border border-[#E7E5DF] bg-white p-6 text-sm text-[#777B80]">
+        <div className="kr-paper p-6 text-sm text-[#66726f]">
           {error || "Loading review checklist..."}
         </div>
       </AppShell>
@@ -100,34 +71,65 @@ export function GuideApprovalPage() {
   }
 
   const terminology = getTradeTerminology(guide.trade_slug);
-  const activeChecklistDefs = terminology.isElectrician
-    ? ELECTRICIAN_CHECKLIST
-    : MOTORCYCLE_CHECKLIST;
+  const activeChecklistDefs = terminology.checklistItems;
+  const mandatoryChecklistDefs = activeChecklistDefs.filter((item) => !item.optional);
+  const mandatoryChecksComplete = mandatoryChecklistDefs.every((item) => Boolean(checklist[item.key]));
+  const remainingMandatoryCount = mandatoryChecklistDefs.filter(
+    (item) => !checklist[item.key]
+  ).length;
 
-  const allChecksComplete = activeChecklistDefs.every((item) => Boolean(checklist[item.key]));
-  const isApprenticeReviewer = Boolean(activeWorker?.role.includes("apprentice"));
+  const effectiveReviewer =
+    activeWorker ??
+    (authUser
+      ? {
+          id: authUser.worker_id,
+          full_name: authUser.full_name,
+          role: authUser.worker_role,
+          is_demo: authUser.is_demo,
+        }
+      : undefined);
+
+  const isApprenticeReviewer = Boolean(effectiveReviewer?.role.includes("apprentice"));
   const isAuthorizedElectricianReviewer =
     !terminology.isElectrician ||
-    Boolean(activeWorker && QUALIFIED_ELECTRICIAN_ROLES.has(activeWorker.role));
+    Boolean(effectiveReviewer && QUALIFIED_ELECTRICIAN_ROLES.has(effectiveReviewer.role));
 
   const canApprove =
     guide.status === "pending_review" &&
-    Boolean(activeWorker) &&
+    Boolean(effectiveReviewer) &&
     !isApprenticeReviewer &&
     isAuthorizedElectricianReviewer &&
-    allChecksComplete;
+    mandatoryChecksComplete;
+
+  let approvalDisabledReason: string | null = null;
+  if (guide.status === "pending_review" && !canApprove) {
+    if (!effectiveReviewer) {
+      approvalDisabledReason = "An active reviewer session is required to approve this guide.";
+    } else if (isApprenticeReviewer) {
+      approvalDisabledReason =
+        "Apprentice profiles cannot approve knowledge guides. Switch to Master View.";
+    } else if (!isAuthorizedElectricianReviewer) {
+      approvalDisabledReason =
+        "Electrical Work guides require a qualified Electrician Reviewer (experienced_electrician, master_worker, or reviewer).";
+    } else if (!mandatoryChecksComplete) {
+      approvalDisabledReason = `Complete ${remainingMandatoryCount} mandatory checklist item${remainingMandatoryCount === 1 ? "" : "s"} above to enable approval. Optional items may be left unchecked.`;
+    }
+  }
 
   const handleTransition = async (
     targetStatus: "draft" | "pending_review" | "approved" | "archived"
   ) => {
+    if (submitInFlightRef.current) return;
+    submitInFlightRef.current = true;
     setSubmitting(true);
+    setSubmittingTarget(targetStatus);
     setError(null);
     try {
       const updated = await apiClient.transitionGuideStatus(guide.id, {
         target_status: targetStatus,
-        actor_worker_id: activeWorker?.id,
+        actor_worker_id: effectiveReviewer?.id,
         notes: notes.trim() || `Transitioned to ${targetStatus}`,
-        checklist_confirmed: allChecksComplete,
+        checklist_confirmed: mandatoryChecksComplete,
         qualified_electrical_review: Boolean(checklist.qualified_electrician_review),
         checklist: targetStatus === "approved" ? checklist : {},
       });
@@ -138,13 +140,16 @@ export function GuideApprovalPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Status transition rejected.");
     } finally {
+      submitInFlightRef.current = false;
       setSubmitting(false);
+      setSubmittingTarget(null);
     }
   };
 
   return (
     <AppShell
       title={`Approval Review: ${guide.title}`}
+      eyebrow="Stage 03 · Peer Verification"
       subtitle="Guides require explicit verification and role-authorized approval before apprentices can access them."
       breadcrumbs={[
         { label: "Master", to: "/master" },
@@ -152,27 +157,35 @@ export function GuideApprovalPage() {
         { label: "Approval" },
       ]}
     >
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#E7E5DF] bg-white p-4">
+      <div className="kr-paper flex flex-wrap items-center gap-2.5 px-5 py-3.5">
         <GuideStatusBadge status={guide.status} />
         <OriginBadge originType={guide.origin_type} isDemo={guide.is_demo} />
-        <span className="text-xs text-[#777B80]">
+        <span className="text-xs text-[#66726f]">
           Active Reviewer:{" "}
-          {activeWorker
-            ? `${activeWorker.full_name} (${activeWorker.role.replace(/_/g, " ")})`
-            : "None selected"}
+          {effectiveReviewer && !effectiveReviewer.is_demo
+            ? `${effectiveReviewer.full_name} (${effectiveReviewer.role.replace(/_/g, " ")})`
+            : effectiveReviewer
+              ? `Master Session (${effectiveReviewer.role.replace(/_/g, " ")})`
+              : "None selected"}
         </span>
       </div>
 
       {isApprenticeReviewer && (
-        <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900">
-          Apprentice profiles cannot approve knowledge guides. Switch to an authorized master
-          profile in <Link to="/role" className="font-semibold underline">Role Selection</Link>.
+        <div
+          role="alert"
+          className="rounded-2xl border border-red-300 bg-red-50 p-4 text-sm text-red-900"
+        >
+          Apprentice profiles cannot approve knowledge guides. Switch to Master View in the top
+          navigation.
         </div>
       )}
 
       {!isApprenticeReviewer && !isAuthorizedElectricianReviewer && (
-        <div role="alert" className="rounded-xl border border-amber-400 bg-amber-50 p-4 text-sm text-amber-950">
-          <strong>Qualified Electrical Review Required:</strong> Only an{" "}
+        <div
+          role="alert"
+          className="rounded-2xl border border-[#8c7b33]/50 bg-[#fcfaf2] p-4 text-sm text-[#10292d]"
+        >
+          <strong className="text-[#8c7b33]">Qualified Electrical Review Required:</strong> Only an{" "}
           <code>experienced_electrician</code>, <code>master_worker</code>, or{" "}
           <code>reviewer</code> can approve Electrical Work guides.
         </div>
@@ -181,51 +194,70 @@ export function GuideApprovalPage() {
       <ElectricalSafetyAlert
         texts={[guide.title, ...(guide.latest_revision?.safety_warnings ?? [])]}
         isElectrician={terminology.isElectrician}
+        tradeSlug={guide.trade_slug}
       />
 
       {error && (
-        <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900">
+        <div
+          role="alert"
+          className="rounded-2xl border border-red-300 bg-red-50 p-4 text-sm text-red-900"
+        >
           {error}
         </div>
       )}
 
       <div className="grid gap-6 lg:grid-cols-12">
-        <section className="space-y-4 rounded-xl border border-[#E7E5DF] bg-white p-6 shadow-sm lg:col-span-7">
-          <h2 className="font-heading text-lg font-bold text-[#172536]">
-            {terminology.isElectrician
-              ? "Electrician Verification Checklist"
-              : "Motorcycle Mechanic Verification Checklist"}
-          </h2>
-          <p className="text-xs text-[#777B80]">
-            A checklist supports human review and never triggers automatic approval. Complete all
-            items before approving.
+        <section className="kr-paper space-y-4 p-6 lg:col-span-7">
+          <TealLabel>Human Verification Gate</TealLabel>
+          <h2 className="kr-h2 !text-2xl">{terminology.checklistTitle}</h2>
+          <p className="text-xs text-[#66726f]">
+            A checklist supports human review and never triggers automatic approval. Complete all{" "}
+            {mandatoryChecklistDefs.length} mandatory items before approving; optional items apply
+            where available.
           </p>
 
           <div className="space-y-2.5 text-sm">
             {activeChecklistDefs.map((item) => (
               <label
                 key={item.key}
-                className={`flex items-start gap-2.5 rounded-lg p-2.5 ${
+                className={`flex items-start justify-between gap-3 rounded-xl p-3.5 ${
                   item.critical
-                    ? "border border-amber-300 bg-amber-50 font-medium text-amber-950"
-                    : "border border-[#E7E5DF] bg-[#F7F6F2]"
+                    ? "border border-[#8c7b33]/45 bg-[#fcfaf2] font-medium text-[#10292d]"
+                    : "border border-[#e2e0d6] bg-[#faf9f6]"
                 }`}
               >
-                <input
-                  type="checkbox"
-                  checked={Boolean(checklist[item.key])}
-                  onChange={(e) =>
-                    setChecklist({ ...checklist, [item.key]: e.target.checked })
-                  }
-                  className="mt-0.5 h-4 w-4 rounded border-[#E7E5DF]"
-                />
-                <span>{item.label}</span>
+                <span className="flex items-start gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(checklist[item.key])}
+                    onChange={(e) =>
+                      setChecklist({ ...checklist, [item.key]: e.target.checked })
+                    }
+                    className="mt-0.5 h-4 w-4 rounded border-[#e2e0d6] accent-[#0f3238]"
+                  />
+                  <span>{item.label}</span>
+                </span>
+                <span
+                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                    item.optional
+                      ? "bg-[#e2e0d6]/60 text-[#66726f]"
+                      : item.critical
+                        ? "bg-[#8c7b33]/15 text-[#8c7b33]"
+                        : "bg-[#0f3238]/10 text-[#0f3238]"
+                  }`}
+                >
+                  {item.optional
+                    ? "Optional"
+                    : item.critical
+                      ? "Mandatory · Critical"
+                      : "Mandatory"}
+                </span>
               </label>
             ))}
           </div>
 
           <div>
-            <label htmlFor="approval-notes" className="block text-xs font-semibold text-[#172536]">
+            <label htmlFor="approval-notes" className="block text-xs font-medium text-[#10292d]">
               Reviewer Notes
             </label>
             <textarea
@@ -234,7 +266,7 @@ export function GuideApprovalPage() {
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Document review verification or requested corrections..."
-              className="mt-1 w-full rounded-lg border border-[#E7E5DF] px-3 py-2 text-sm"
+              className="kr-input mt-1.5"
             />
           </div>
 
@@ -244,7 +276,7 @@ export function GuideApprovalPage() {
                 type="button"
                 disabled={submitting}
                 onClick={() => void handleTransition("pending_review")}
-                className="rounded-lg bg-[#416B8A] px-4 py-2 text-sm font-semibold text-white hover:bg-[#416B8A]/90"
+                className="kr-btn kr-btn-lilac"
               >
                 Submit for Review
               </button>
@@ -256,17 +288,21 @@ export function GuideApprovalPage() {
                   type="button"
                   disabled={submitting || !canApprove}
                   onClick={() => void handleTransition("approved")}
-                  className="rounded-lg bg-[#172536] px-4 py-2 text-sm font-semibold text-white hover:bg-[#172536]/90 disabled:cursor-not-allowed disabled:opacity-45"
+                  className="kr-btn kr-btn-dark"
                 >
-                  Approve Knowledge Guide
+                  {submitting && submittingTarget === "approved"
+                    ? "Approving Guide..."
+                    : "Approve Knowledge Guide"}
                 </button>
                 <button
                   type="button"
                   disabled={submitting}
                   onClick={() => void handleTransition("draft")}
-                  className="rounded-lg border border-[#E7E5DF] bg-white px-4 py-2 text-sm font-semibold text-[#172536]"
+                  className="kr-btn kr-btn-ghost"
                 >
-                  Return to Draft
+                  {submitting && submittingTarget === "draft"
+                    ? "Returning to Draft..."
+                    : "Return to Draft"}
                 </button>
               </>
             )}
@@ -276,7 +312,7 @@ export function GuideApprovalPage() {
                 type="button"
                 disabled={submitting}
                 onClick={() => void handleTransition("archived")}
-                className="rounded-lg border border-[#E7E5DF] bg-[#F7F6F2] px-4 py-2 text-sm font-semibold text-[#777B80]"
+                className="kr-btn kr-btn-ghost text-[#66726f]"
               >
                 Archive Guide
               </button>
@@ -287,43 +323,47 @@ export function GuideApprovalPage() {
                 type="button"
                 disabled={submitting}
                 onClick={() => void handleTransition("draft")}
-                className="rounded-lg border border-[#416B8A] bg-white px-4 py-2 text-sm font-semibold text-[#416B8A]"
+                className="kr-btn kr-btn-ghost"
               >
                 Restore to Draft
               </button>
             )}
 
-            <Link
-              to={`/master/guide/${guide.id}`}
-              className="rounded-lg border border-[#E7E5DF] px-4 py-2 text-sm font-semibold text-[#172536]"
-            >
+            <Link to={`/master/guide/${guide.id}`} className="kr-btn kr-btn-ghost">
               Back to Guide
             </Link>
           </div>
+
+          {approvalDisabledReason && (
+            <p
+              role="status"
+              className="rounded-xl border border-[#e2e0d6] bg-[#faf9f6] px-3.5 py-2.5 text-xs text-[#66726f]"
+            >
+              <strong className="text-[#10292d]">Approval disabled:</strong>{" "}
+              {approvalDisabledReason}
+            </p>
+          )}
         </section>
 
-        <section className="rounded-xl border border-[#E7E5DF] bg-white p-6 shadow-sm lg:col-span-5">
-          <h2 className="font-heading text-base font-bold text-[#172536]">
+        <section className="kr-paper p-6 lg:col-span-5">
+          <h2 className="text-base font-semibold tracking-tight text-[#10292d]">
             Approval Audit Trail ({logs.length})
           </h2>
           {logs.length === 0 ? (
-            <p className="mt-2 text-sm text-[#777B80]">No lifecycle transitions logged yet.</p>
+            <p className="mt-2 text-sm text-[#66726f]">No lifecycle transitions logged yet.</p>
           ) : (
             <ul className="mt-3 space-y-2.5 text-xs">
               {logs.map((log) => (
-                <li
-                  key={log.id}
-                  className="rounded-lg border border-[#E7E5DF] bg-[#F7F6F2] p-3"
-                >
-                  <div className="font-semibold text-[#172536]">
+                <li key={log.id} className="kr-paper-soft p-3">
+                  <div className="font-semibold text-[#10292d]">
                     Rev {log.revision_number}: {log.from_status} → {log.to_status}
                   </div>
                   {log.reviewer_role_snapshot && (
-                    <div className="mt-0.5 text-[#416B8A]">
+                    <div className="mt-0.5 text-[#8c7b33]">
                       Role: {log.reviewer_role_snapshot.replace(/_/g, " ")}
                     </div>
                   )}
-                  <div className="mt-0.5 text-[#777B80]">{log.notes || "No note"}</div>
+                  <div className="mt-0.5 text-[#66726f]">{log.notes || "No note"}</div>
                 </li>
               ))}
             </ul>

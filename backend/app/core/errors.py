@@ -52,6 +52,18 @@ class ConflictError(AppError):
         )
 
 
+class UnauthorizedError(AppError):
+    """Raised when a request lacks valid authentication credentials."""
+
+    def __init__(self, message: str = "Authentication required.", *, details: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__(
+            message,
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            code="unauthorized",
+            details=details,
+        )
+
+
 class ForbiddenError(AppError):
     """Raised when an operation is disallowed for the target audience or role."""
 
@@ -61,6 +73,17 @@ class ForbiddenError(AppError):
             status_code=status.HTTP_403_FORBIDDEN,
             code="forbidden",
             details=details,
+        )
+
+
+class RateLimitError(AppError):
+    """Raised when too many authentication failures occur within the rate window."""
+
+    def __init__(self, message: str = "Too many login attempts. Please wait and try again.") -> None:
+        super().__init__(
+            message,
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            code="rate_limit_exceeded",
         )
 
 

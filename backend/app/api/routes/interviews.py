@@ -5,6 +5,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
+from app.core.auth import AuthPrincipal, require_master_or_reviewer
 from app.db.session import get_db
 from app.schemas.interview import (
     InterviewQACreate,
@@ -15,7 +16,11 @@ from app.schemas.interview import (
 from app.schemas.knowledge import KnowledgeGuideRead
 from app.services import interview_engine
 
-router = APIRouter(prefix="/interviews", tags=["Interviews"])
+router = APIRouter(
+    prefix="/interviews",
+    tags=["Interviews"],
+    dependencies=[Depends(require_master_or_reviewer)],
+)
 
 
 @router.post(
@@ -27,9 +32,12 @@ router = APIRouter(prefix="/interviews", tags=["Interviews"])
 def create_interview_session(
     payload: InterviewSessionCreate,
     db: Session = Depends(get_db),
+    principal: AuthPrincipal = Depends(require_master_or_reviewer),
 ) -> InterviewSessionRead:
     """Start a new voice-first or text-fallback interview session."""
-    return interview_engine.create_interview_session(db, payload)
+    return interview_engine.create_interview_session(
+        db, payload, default_worker_id=principal.worker_id
+    )
 
 
 @router.get("", response_model=List[InterviewSessionRead], summary="List interview sessions")

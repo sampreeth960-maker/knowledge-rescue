@@ -165,4 +165,87 @@ describe("Phase 4 Adaptive Interview UI", () => {
     await user.click(screen.getByRole("button", { name: /Resume Interview/i }));
     await waitFor(() => expect(resumeSpy).toHaveBeenCalledWith(42));
   });
+
+  it("renders question-bank metadata badges, 12-point completeness panel, and submits Not Applicable", async () => {
+    const user = userEvent.setup();
+    const enrichedSession: InterviewSession = {
+      ...baseSession,
+      adaptive_state: {
+        ...baseSession.adaptive_state!,
+        next_question: {
+          question_key: "mm_33",
+          question_id: "mm_33",
+          label: "Battery and charging systems",
+          category: "Battery and charging systems",
+          importance_level: "Critical",
+          safety_classification: "Hazardous",
+          question_intent: "Determine whether the stator/RR unit charges the battery cleanly.",
+          question_text:
+            "With the engine running around 3,000–4,000 RPM and headlight on, what charging voltage reaches the battery terminals?",
+          reason: "adaptive_follow_up",
+        },
+        completeness_assessment: {
+          dimensions: [
+            {
+              key: "problem_task_description",
+              label: "Problem or task description",
+              status: "provided",
+              summary: "Documented",
+              expert_verification_required: false,
+            },
+            {
+              key: "safety_precautions",
+              label: "Safety precautions",
+              status: "requires_expert_verification",
+              summary: "Needs specialist review",
+              expert_verification_required: true,
+            },
+            {
+              key: "common_mistakes",
+              label: "Common mistakes to avoid",
+              status: "not_provided",
+              summary: "Not captured yet",
+              expert_verification_required: false,
+            },
+          ],
+          provided_count: 1,
+          not_provided_count: 1,
+          uncertain_count: 0,
+          conflicting_count: 0,
+          expert_verification_count: 1,
+          critical_gaps: ["Safety precautions"],
+          technical_correctness_verified: false,
+          completeness_note:
+            "Completeness tracks captured documentation coverage only, not technical correctness or code compliance.",
+          bank_total_questions: 66,
+          bank_asked_count: 1,
+        },
+        safety_disclaimer:
+          "Safety Notice: Supports workshop documentation only and does not replace formal training.",
+      },
+    };
+
+    vi.spyOn(apiClient, "getInterview").mockResolvedValue(enrichedSession);
+    const appendSpy = vi.spyOn(apiClient, "appendInterviewQA").mockResolvedValue(enrichedSession);
+
+    renderInterview();
+
+    expect(await screen.findByText(/Category: Battery and charging systems/i)).toBeInTheDocument();
+    expect(screen.getByText(/Importance: Critical/i)).toBeInTheDocument();
+    expect(screen.getByText(/Safety: Hazardous/i)).toBeInTheDocument();
+    expect(screen.getByText(/12-Point Documentation Coverage/i)).toBeInTheDocument();
+    expect(screen.getByText(/Completeness tracks captured documentation coverage only/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Not Applicable/i }));
+    await waitFor(() =>
+      expect(appendSpy).toHaveBeenCalledWith(42, {
+        question_key: "mm_33",
+        question_text:
+          "With the engine running around 3,000–4,000 RPM and headlight on, what charging voltage reaches the battery terminals?",
+        answer_text: "Not applicable for this case",
+        status_tag: "not_applicable",
+        is_skipped: false,
+      })
+    );
+  });
 });

@@ -2,44 +2,427 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --kr-page: #f5f4ee;
+  --kr-paper: #ffffff;
+  --kr-ink: #10292d;
+  --kr-muted: #66726f;
+  --kr-rule: #e2e0d6;
+  --kr-deep: #0c2f35;
+  --kr-deep-ink: #eef2ec;
+  --kr-deep-muted: #93aaa6;
+  --kr-gold: #8c7b33;
+  --kr-gold-bright: #a8963f;
+  --kr-lilac: #cdc8f6;
+  --kr-lilac-ink: #1e1a44;
+  --kr-accent: #0f3238;
+  --kr-good: #2f7d57;
+  --kr-sans: "Inter Tight", "Inter", "Noto Sans Telugu", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --kr-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
 @layer base {
+  html {
+    background-color: var(--kr-page);
+    color: var(--kr-ink);
+    font-family: var(--kr-sans);
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+  }
+
   body {
-    background-color: #f7f6f2;
-    color: #172536;
-    font-family: Inter, "Noto Sans Telugu", system-ui, -apple-system, sans-serif;
+    background-color: var(--kr-page);
+    color: var(--kr-ink);
+    font-family: var(--kr-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    overflow-x: clip;
   }
 
-  h1,
-  h2,
-  h3,
-  h4 {
-    font-family: "Plus Jakarta Sans", Inter, system-ui, -apple-system, sans-serif;
-    letter-spacing: -0.015em;
-  }
-
-  :focus-visible {
-    outline: 2px solid #416b8a;
-    outline-offset: 2px;
+  h1, h2, h3, h4 {
+    font-family: var(--kr-sans);
+    letter-spacing: -0.03em;
   }
 }
 
-.telugu-text {
-  font-family: "Noto Sans Telugu", Inter, system-ui, sans-serif;
-  line-height: 1.65;
+/* ─── Teal Treasury Core Typography & Layout Primitives ────────────────────── */
+
+.kr-shell-root {
+  min-height: 100vh;
+  background-color: var(--kr-page);
+  color: var(--kr-ink);
+  overflow-x: clip;
 }
 
-@media print {
-  body {
-    background-color: #ffffff !important;
+@layer components {
+  .kr-h1 {
+    font-size: clamp(34px, 5.2vw, 68px);
+    line-height: 1.02;
+    letter-spacing: -0.04em;
+    font-weight: 400;
+    color: var(--kr-ink);
   }
-  .no-print {
-    display: none !important;
+
+  .kr-h1-compact {
+    font-size: clamp(28px, 3.4vw, 44px);
+    line-height: 1.08;
+    letter-spacing: -0.035em;
+    font-weight: 400;
+    color: var(--kr-ink);
   }
-  .a4-sheet {
-    box-shadow: none !important;
-    border: none !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    max-width: 100% !important;
+
+  .kr-h2 {
+    font-size: clamp(26px, 3.8vw, 48px);
+    line-height: 1.06;
+    letter-spacing: -0.035em;
+    font-weight: 400;
+    color: var(--kr-ink);
+  }
+
+  .kr-h3 {
+    font-size: clamp(19px, 2vw, 24px);
+    line-height: 1.2;
+    letter-spacing: -0.025em;
+    font-weight: 500;
+  }
+}
+
+.kr-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.kr-gold-word {
+  color: var(--kr-gold);
+  font-style: normal;
+}
+
+.kr-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--kr-muted);
+}
+
+.kr-label-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--kr-gold);
+  flex-shrink: 0;
+  box-shadow: 0 0 0 0 rgba(140, 123, 51, 0.35);
+  animation: krPulse 2.6s ease-out infinite;
+}
+
+@keyframes krPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(140, 123, 51, 0.35);
+  }
+  70% {
+    box-shadow: 0 0 0 7px rgba(140, 123, 51, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(140, 123, 51, 0);
+  }
+}
+
+/* ─── Hero Architectural Grid & Lilac Radial Glow ─────────────────────────── */
+
+.kr-hero-stage {
+  position: relative;
+  overflow: clip;
+  background-color: var(--kr-page);
+}
+
+.kr-hero-glow {
+  position: absolute;
+  inset: -140px 5% auto 5%;
+  height: 520px;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 60% 52% at 50% 34%,
+    color-mix(in srgb, var(--kr-lilac) 72%, transparent),
+    transparent 70%
+  );
+  filter: blur(22px);
+}
+
+.kr-hero-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: linear-gradient(var(--kr-rule) 1px, transparent 1px),
+    linear-gradient(90deg, var(--kr-rule) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(ellipse 84% 72% at 50% 30%, #000 32%, transparent 82%);
+  -webkit-mask-image: radial-gradient(ellipse 84% 72% at 50% 30%, #000 32%, transparent 82%);
+  opacity: 0.72;
+}
+
+/* ─── Sticky Header & Gold Scroll Progress ────────────────────────────────── */
+
+.kr-nav {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  border-bottom: 1px solid var(--kr-rule);
+  background: rgba(245, 244, 238, 0.86);
+  backdrop-filter: saturate(1.4) blur(14px);
+  -webkit-backdrop-filter: saturate(1.4) blur(14px);
+}
+
+.kr-scroll-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1.5px;
+  background: var(--kr-gold);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  pointer-events: none;
+}
+
+/* ─── Teal Treasury Surfaces & Cards ──────────────────────────────────────── */
+
+.kr-paper {
+  background: var(--kr-paper);
+  border: 1px solid var(--kr-rule);
+  border-radius: 16px;
+  box-shadow: 0 2px 6px rgba(16, 41, 45, 0.03);
+}
+
+.kr-paper-soft {
+  background: #faf9f6;
+  border: 1px solid var(--kr-rule);
+  border-radius: 14px;
+}
+
+.kr-deep {
+  position: relative;
+  overflow: hidden;
+  background: var(--kr-deep);
+  color: var(--kr-deep-ink);
+  border-radius: 20px;
+}
+
+.kr-deep::before {
+  content: "";
+  position: absolute;
+  inset: -40% -20% auto auto;
+  width: 60%;
+  height: 90%;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 60% 60% at 60% 30%,
+    rgba(168, 150, 63, 0.16),
+    transparent 65%
+  );
+}
+
+.kr-device-bezel {
+  position: relative;
+  border-radius: 22px;
+  padding: 10px;
+  background: linear-gradient(160deg, #1b1f22, #0b0d0e);
+  box-shadow: 0 40px 80px -30px rgba(16, 41, 45, 0.35),
+    0 2px 6px rgba(16, 41, 45, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.kr-device-screen {
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--kr-paper);
+  border: 1px solid rgba(16, 41, 45, 0.08);
+}
+
+/* Pointer-lit pastel glow CTA container */
+.kr-glow-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 22px;
+  border: 1px solid rgba(16, 41, 45, 0.09);
+  background: radial-gradient(ellipse 65% 80% at 88% 85%, #f7dccb, transparent 60%),
+    radial-gradient(ellipse 60% 70% at 72% 45%, #f2c4b4, transparent 65%),
+    radial-gradient(ellipse 75% 80% at 22% 55%, #c9c3f5, #ecebf8 70%);
+}
+
+.kr-glow-grain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.25;
+  mix-blend-mode: overlay;
+  background-image: radial-gradient(rgba(16, 41, 45, 0.35) 0.6px, transparent 0.6px);
+  background-size: 3px 3px;
+}
+
+/* Resource / Guide two-tone card */
+.kr-res-card {
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--kr-rule);
+  background: var(--kr-paper);
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.3s cubic-bezier(0.22, 0.61, 0.36, 1),
+    box-shadow 0.3s ease, border-color 0.25s ease;
+}
+
+.kr-res-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 24px 44px -26px rgba(16, 41, 45, 0.28);
+  border-color: rgba(16, 41, 45, 0.24);
+}
+
+/* ─── Teal Treasury Pill Buttons ─────────────────────────────────────────── */
+
+@layer components {
+  .kr-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 20px;
+    border-radius: 999px;
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: -0.005em;
+    border: 1px solid transparent;
+    transition: transform 0.18s cubic-bezier(0.2, 0.7, 0.3, 1),
+      background-color 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease;
+    cursor: pointer;
+  }
+
+  .kr-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .kr-btn:not(:disabled):active {
+    transform: translateY(1px);
+  }
+
+  .kr-btn-dark {
+    background: var(--kr-accent);
+    color: #ffffff;
+    border-color: var(--kr-accent);
+  }
+
+  .kr-btn-dark:not(:disabled):hover {
+    background: #143f46;
+    box-shadow: 0 8px 20px -10px rgba(15, 50, 56, 0.55);
+  }
+
+  .kr-btn-lilac {
+    background: var(--kr-lilac);
+    color: var(--kr-lilac-ink);
+    border-color: color-mix(in srgb, var(--kr-lilac-ink) 12%, transparent);
+  }
+
+  .kr-btn-lilac:not(:disabled):hover {
+    background: #d8d4f8;
+    box-shadow: 0 8px 20px -10px rgba(30, 26, 68, 0.28);
+  }
+
+  .kr-btn-ghost {
+    background: var(--kr-paper);
+    color: var(--kr-ink);
+    border-color: var(--kr-rule);
+  }
+
+  .kr-btn-ghost:not(:disabled):hover {
+    background: #faf9f6;
+    border-color: rgba(16, 41, 45, 0.25);
+  }
+
+  .kr-btn-gold {
+    background: var(--kr-gold);
+    color: #ffffff;
+    border-color: var(--kr-gold);
+  }
+
+  .kr-btn-gold:not(:disabled):hover {
+    background: #77682a;
+  }
+}
+
+/* ─── Hairline Form Controls & Split Dividers ─────────────────────────────── */
+
+.kr-input {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--kr-rule);
+  background: var(--kr-paper);
+  padding: 10px 14px;
+  font-size: 14px;
+  color: var(--kr-ink);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.kr-input::placeholder {
+  color: var(--kr-muted);
+}
+
+.kr-input:focus {
+  outline: none;
+  border-color: var(--kr-accent);
+  box-shadow: 0 0 0 3px rgba(15, 50, 56, 0.1);
+}
+
+.kr-split {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 20px 36px;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .kr-split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+}
+
+.kr-stat-rule {
+  height: 1px;
+  background: var(--kr-rule);
+  transform-origin: 0 50%;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f5f4ee;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d3d0c4;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #b9b5a6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .kr-label-dot {
+    animation: none;
+  }
+  .kr-res-card {
+    transition: none;
   }
 }

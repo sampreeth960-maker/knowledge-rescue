@@ -14,13 +14,14 @@ from app.models.knowledge import (
     PdfDocument,
 )
 from app.models.trade import Language, TradeCategory, Workshop
-from app.models.worker import WorkerProfile
+from app.models.worker import RevokedToken, WorkerProfile
 
 __all__ = [
     "TradeCategory",
     "Language",
     "Workshop",
     "WorkerProfile",
+    "RevokedToken",
     "InterviewSession",
     "InterviewQA",
     "InterviewAnswerRevision",

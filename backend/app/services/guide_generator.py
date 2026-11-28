@@ -1,14 +1,15 @@
 """Deterministic local knowledge guide generator from adaptive interviews.
 
 Converts captured facts, Q&A history, original transcripts, corrections,
-worker/workshop attribution, and trade safety rules into draft guides without
-inventing steps, tools, measurements, or confirmed diagnoses.
+worker/workshop attribution, and trade safety rules across all five supported
+trades into structured draft guides without inventing facts.
 """
 
 from typing import Any, Dict, List
 
 from app.schemas.interview import InterviewSessionRead
 from app.schemas.knowledge import GuideStep, KnowledgeGuideCreate
+from app.services.trade_profiles import extract_trade_metadata_from_known
 
 
 def _as_list(value: Any) -> List[str]:
@@ -41,12 +42,12 @@ def build_guide_payload_from_interview(
     session: InterviewSessionRead,
     trade_slug: str,
 ) -> KnowledgeGuideCreate:
-    """Build a structured Motorcycle Mechanic or Electrical Work draft guide."""
-    is_elec = trade_slug == "electrical-work"
+    """Build a structured draft guide tailored to the worker's registered trade."""
     adaptive = session.adaptive_state
     known: Dict[str, Any] = dict(adaptive.known_facts) if adaptive else {}
+    trade_metadata = extract_trade_metadata_from_known(trade_slug, known)
 
-    if is_elec:
+    if trade_slug == "electrical-work":
         equipment = str(known.get("electrical_system") or session.equipment_or_vehicle or "").strip()
         circuit_location = str(known.get("circuit_location") or "").strip()
         problem_desc = str(known.get("observed_fault") or session.initial_problem or "").strip()
@@ -56,6 +57,79 @@ def build_guide_payload_from_interview(
         possible_causes = _as_list(known.get("suspected_causes"))
         raw_steps = _as_list(known.get("work_performed"))
         verification_notes = str(known.get("verification") or "").strip()
+        step_keys = ("work_performed",)
+        equip_keys = ("electrical_system",)
+        loc_keys = ("circuit_location",)
+        cond_keys = ("operating_conditions_load",)
+        obs_keys = ("previous_observations",)
+        cause_keys = ("suspected_causes",)
+        verif_keys = ("verification",)
+    elif trade_slug == "carpentry":
+        wood = str(known.get("wood_material") or session.equipment_or_vehicle or "").strip()
+        dims = str(known.get("dimensions_measurements") or "").strip()
+        equipment = f"{wood} ({dims})" if wood and dims else (wood or dims)
+        work_type = str(known.get("work_type") or "").strip()
+        joint = str(known.get("joint_construction") or "").strip()
+        circuit_location = " · ".join(p for p in (work_type, joint) if p)
+        problem_desc = str(known.get("problem_description") or session.initial_problem or "").strip()
+        conditions = dims or work_type
+        observations = _as_list(known.get("diagnostic_observations"))
+        finishing = str(known.get("finishing_treatment") or "").strip()
+        diagnostic_history = [f"Finishing / Treatment: {finishing}"] if finishing else []
+        possible_causes = _as_list(known.get("possible_causes"))
+        raw_steps = _as_list(known.get("work_steps"))
+        if finishing and finishing not in " ".join(raw_steps):
+            raw_steps.append(f"Surface Finishing & Treatment: {finishing}")
+        verification_notes = str(known.get("post_work_verification") or "").strip()
+        step_keys = ("work_steps", "finishing_treatment")
+        equip_keys = ("wood_material", "dimensions_measurements")
+        loc_keys = ("work_type", "joint_construction")
+        cond_keys = ("dimensions_measurements", "work_type")
+        obs_keys = ("diagnostic_observations",)
+        cause_keys = ("possible_causes",)
+        verif_keys = ("post_work_verification",)
+    elif trade_slug == "plumbing":
+        equipment = str(known.get("pipe_material_diameter") or session.equipment_or_vehicle or "").strip()
+        sys_loc = str(known.get("plumbing_system_location") or "").strip()
+        fittings = str(known.get("fittings_components") or "").strip()
+        circuit_location = " · ".join(p for p in (sys_loc, fittings) if p)
+        problem_desc = str(known.get("problem_description") or session.initial_problem or "").strip()
+        conditions = str(known.get("supply_drainage_type") or "").strip()
+        observations = _as_list(known.get("diagnostic_observations"))
+        maint = str(known.get("preventive_maintenance") or "").strip()
+        diagnostic_history = [f"Preventive Maintenance: {maint}"] if maint else []
+        possible_causes = _as_list(known.get("possible_causes"))
+        raw_steps = _as_list(known.get("repair_steps"))
+        verification_notes = str(known.get("testing_verification") or "").strip()
+        step_keys = ("repair_steps",)
+        equip_keys = ("pipe_material_diameter", "fittings_components")
+        loc_keys = ("plumbing_system_location", "fittings_components")
+        cond_keys = ("supply_drainage_type",)
+        obs_keys = ("diagnostic_observations",)
+        cause_keys = ("possible_causes",)
+        verif_keys = ("testing_verification",)
+    elif trade_slug == "welding":
+        equipment = str(known.get("base_material_thickness") or session.equipment_or_vehicle or "").strip()
+        task = str(known.get("fabrication_task") or "").strip()
+        jpos = str(known.get("joint_position") or "").strip()
+        circuit_location = " · ".join(p for p in (task, jpos) if p)
+        problem_desc = str(known.get("problem_description") or session.initial_problem or "").strip()
+        proc = str(known.get("welding_process_equipment") or "").strip()
+        filler = str(known.get("electrode_filler") or "").strip()
+        conditions = " · ".join(p for p in (proc, filler) if p)
+        observations = _as_list(known.get("diagnostic_observations"))
+        fin_check = str(known.get("finishing_quality_checks") or "").strip()
+        diagnostic_history = [f"Finishing / Quality Checks: {fin_check}"] if fin_check else []
+        possible_causes = _as_list(known.get("possible_causes"))
+        raw_steps = _as_list(known.get("work_steps"))
+        verification_notes = fin_check
+        step_keys = ("work_steps",)
+        equip_keys = ("base_material_thickness", "welding_process_equipment")
+        loc_keys = ("fabrication_task", "joint_position")
+        cond_keys = ("welding_process_equipment", "electrode_filler")
+        obs_keys = ("diagnostic_observations",)
+        cause_keys = ("possible_causes",)
+        verif_keys = ("finishing_quality_checks",)
     else:
         equipment = str(known.get("vehicle_make_model") or session.equipment_or_vehicle or "").strip()
         circuit_location = str(known.get("problem_location") or "").strip()
@@ -66,20 +140,33 @@ def build_guide_payload_from_interview(
         possible_causes = _as_list(known.get("possible_causes"))
         raw_steps = _as_list(known.get("repair_steps"))
         verification_notes = str(known.get("post_repair_verification") or "").strip()
+        step_keys = ("repair_steps",)
+        equip_keys = ("vehicle_make_model",)
+        loc_keys = ("problem_location",)
+        cond_keys = ("conditions_and_speed",)
+        obs_keys = ("diagnostic_observations",)
+        cause_keys = ("possible_causes",)
+        verif_keys = ("post_repair_verification",)
 
     symptoms = _as_list(known.get("symptoms"))
     confirmed_findings = _as_list(known.get("confirmed_findings"))
     tools_required = _as_list(known.get("tools_and_equipment"))
     safety_warnings = _as_list(known.get("safety_precautions"))
+    common_mistakes = _as_list(known.get("common_mistakes"))
+    maintenance_notes = _as_list(known.get("maintenance_recommendations")) or _as_list(
+        known.get("preventive_maintenance")
+    )
+
+    for cm in common_mistakes:
+        diagnostic_history.append(f"Common Mistake to Avoid: {cm}")
+    for mn in maintenance_notes:
+        if f"Maintenance: {mn}" not in diagnostic_history:
+            diagnostic_history.append(f"Maintenance Recommendation: {mn}")
 
     # Never invent steps, tools, or diagnoses. Only build steps from captured answers.
     steps: List[GuideStep] = []
     for idx, step_text in enumerate(raw_steps):
-        source_tag = _find_qa_source(
-            session,
-            ("work_performed", "repair_steps"),
-            "Worker interview response",
-        )
+        source_tag = _find_qa_source(session, step_keys, "Worker interview response")
         steps.append(
             GuideStep(
                 step_number=idx + 1,
@@ -88,54 +175,55 @@ def build_guide_payload_from_interview(
             )
         )
 
-    # Preserve critical electrical safety warnings if triggered, without inventing repair steps.
+    # Preserve trade safety policy / critical hazard alert without inventing repair steps.
     if adaptive and adaptive.safety_alert.level == "critical":
         crit = adaptive.safety_alert.warning_message
         if crit and crit not in safety_warnings:
             safety_warnings.insert(0, crit)
-    elif is_elec and not safety_warnings:
+    elif adaptive and adaptive.safety_alert.warning_message and not safety_warnings:
+        safety_warnings.append(adaptive.safety_alert.warning_message)
+    elif trade_slug == "electrical-work" and not safety_warnings:
         safety_warnings.append(
             "Safety policy reminder: never work on energized circuits; only competent personnel should isolate supply safely before qualified electrical review."
         )
 
-    # Explicitly track missing fields so incomplete drafts never hide gaps.
-    missing_fields: List[str] = []
-    if not equipment:
-        missing_fields.append("electrical_system" if is_elec else "vehicle_make_model")
-    if is_elec and not circuit_location:
-        missing_fields.append("circuit_location")
-    if not is_elec and not circuit_location:
-        missing_fields.append("problem_location")
-    if not problem_desc:
-        missing_fields.append("observed_fault" if is_elec else "problem_description")
-    if not conditions:
-        missing_fields.append("operating_conditions_load" if is_elec else "conditions_and_speed")
-    if not symptoms:
+    # Explicitly record missing fields from adaptive engine or guide completeness.
+    missing_fields: List[str] = list(adaptive.missing_facts) if adaptive else []
+    if not equipment and equip_keys[0] not in missing_fields:
+        missing_fields.append(equip_keys[0])
+    if not circuit_location and loc_keys[0] not in missing_fields:
+        missing_fields.append(loc_keys[0])
+    if not problem_desc and "problem_description" not in missing_fields:
+        missing_fields.append("problem_description")
+    if not conditions and cond_keys[0] not in missing_fields:
+        missing_fields.append(cond_keys[0])
+    if not symptoms and "symptoms" not in missing_fields:
         missing_fields.append("symptoms")
-    if not observations:
-        missing_fields.append("previous_observations" if is_elec else "diagnostic_observations")
-    if not tools_required:
+    if not tools_required and "tools_and_equipment" not in missing_fields:
         missing_fields.append("tools_and_equipment")
-    if not steps:
-        missing_fields.append("work_performed" if is_elec else "repair_steps")
-    if not safety_warnings:
+    if not steps and step_keys[0] not in missing_fields:
+        missing_fields.append(step_keys[0])
+    if not safety_warnings and "safety_precautions" not in missing_fields:
         missing_fields.append("safety_precautions")
-    if not verification_notes:
-        missing_fields.append("verification" if is_elec else "post_repair_verification")
+    if not verification_notes and verif_keys[0] not in missing_fields:
+        missing_fields.append(verif_keys[0])
 
-    # Preserve provenance map for every important field
+    if adaptive and adaptive.completeness_assessment:
+        for gap_label in adaptive.completeness_assessment.critical_gaps:
+            if gap_label not in missing_fields:
+                missing_fields.append(gap_label)
+    if adaptive and adaptive.safety_disclaimer and adaptive.safety_disclaimer not in safety_warnings:
+        safety_warnings.append(adaptive.safety_disclaimer)
+
+    # Preserve provenance map for every populated field.
     field_sources: Dict[str, str] = {}
     if equipment:
         field_sources["equipment_details"] = _find_qa_source(
-            session,
-            ("electrical_system", "vehicle_make_model"),
-            "Initial recording metadata / statement",
+            session, equip_keys, "Initial recording metadata / statement"
         )
     if circuit_location:
         field_sources["circuit_or_location"] = _find_qa_source(
-            session,
-            ("circuit_location", "problem_location"),
-            "Initial statement / interview extraction",
+            session, loc_keys, "Initial statement / interview extraction"
         )
     if problem_desc:
         field_sources["problem_description"] = (
@@ -143,9 +231,7 @@ def build_guide_payload_from_interview(
         )
     if conditions:
         field_sources["conditions"] = _find_qa_source(
-            session,
-            ("operating_conditions_load", "conditions_and_speed"),
-            "Initial statement / interview extraction",
+            session, cond_keys, "Initial statement / interview extraction"
         )
     if symptoms:
         field_sources["symptoms"] = _find_qa_source(
@@ -153,19 +239,17 @@ def build_guide_payload_from_interview(
         )
     if observations:
         field_sources["diagnostic_observations"] = _find_qa_source(
-            session,
-            ("previous_observations", "diagnostic_observations"),
-            "Interview observation capture",
+            session, obs_keys, "Interview observation capture"
         )
     if diagnostic_history:
         field_sources["diagnostic_history"] = _find_qa_source(
-            session, ("diagnostic_history",), "Interview diagnostic history"
+            session,
+            ("diagnostic_history", "finishing_treatment", "preventive_maintenance", "finishing_quality_checks"),
+            "Interview technical detail",
         )
     if possible_causes:
         field_sources["possible_causes"] = _find_qa_source(
-            session,
-            ("suspected_causes", "possible_causes"),
-            "Worker hypothesis (unconfirmed)",
+            session, cause_keys, "Worker hypothesis (unconfirmed)"
         )
     if confirmed_findings:
         field_sources["confirmed_findings"] = _find_qa_source(
@@ -176,25 +260,20 @@ def build_guide_payload_from_interview(
             session, ("tools_and_equipment",), "Interview tool list"
         )
     if steps:
-        field_sources["steps"] = _find_qa_source(
-            session,
-            ("work_performed", "repair_steps"),
-            "Interview procedure steps",
-        )
+        field_sources["steps"] = _find_qa_source(session, step_keys, "Interview procedure steps")
     if safety_warnings:
         field_sources["safety_warnings"] = _find_qa_source(
-            session,
-            ("safety_precautions",),
-            "Trade safety policy & hazard detection",
+            session, ("safety_precautions",), "Trade safety policy & hazard detection"
         )
     if verification_notes:
         field_sources["verification_notes"] = _find_qa_source(
-            session,
-            ("verification", "post_repair_verification"),
-            "Interview verification statement",
+            session, verif_keys, "Interview verification statement"
         )
 
     correction_history = list(adaptive.correction_history) if adaptive else []
+    clean_master_name = (session.master_name or "").strip()
+    if clean_master_name:
+        field_sources["master_identity"] = f"Master Name entered at interview setup: {clean_master_name}"
 
     return KnowledgeGuideCreate(
         title=session.topic,
@@ -205,6 +284,7 @@ def build_guide_payload_from_interview(
         conditions=conditions,
         trade_id=session.trade_id,
         author_worker_id=session.worker_id,
+        author_name_override=clean_master_name,
         source_session_id=session.id,
         language_code=session.language_code,
         origin_type="demo_sample" if session.is_demo else "verified_capture",
@@ -219,5 +299,6 @@ def build_guide_payload_from_interview(
         missing_fields=missing_fields,
         field_sources=field_sources,
         correction_history=correction_history,
+        trade_metadata=trade_metadata,
         verification_notes=verification_notes,
     )

@@ -76,16 +76,19 @@ def _script_font_for_char(ch: str, *, bold: bool = False) -> str:
 def format_mixed_script_markup(text: str, *, bold: bool = False) -> str:
     """Wrap Unicode script runs in explicit ReportLab ``<font>`` tags.
 
-    Escapes XML characters safely and keeps ASCII punctuation/parentheses in
-    ``NotoSans`` (or ``NotoSansBold``) while preserving intra-script word spaces
-    in the active Indic font. Avoiding trailing ASCII punctuation inside an Indic
-    font run prevents ReportLab's HarfBuzz shaper from mis-indexing adjacent
-    Latin words (such as ``(Clutch ...`` following Telugu text).
+    Escapes XML characters safely while preserving intra-script word spaces and
+    trailing/intra-script ASCII punctuation (when not immediately followed by an
+    ASCII alphanumeric token) inside the active Indic font run. Keeping isolated
+    ASCII punctuation in ``NotoSans`` immediately after an Indic run triggers a
+    ReportLab HarfBuzz glyph-index bleed (rendering ``.`` as ``⌈``/``ω``),
+    while keeping Latin tokens such as ``(Clutch ...`` in ``NotoSans`` avoids
+    mis-indexing Latin words inside Indic fonts.
     """
     if not text:
         return ""
 
     latin_font = "NotoSansBold" if bold else "NotoSans"
+    indic_attached_punct = set(".,;:!?'\"-")
     char_fonts: list[str] = []
     for ch in text:
         if ch == "\n":
@@ -94,6 +97,17 @@ def format_mixed_script_markup(text: str, *, bold: bool = False) -> str:
             char_fonts.append(latin_font)
         else:
             char_fonts.append(_script_font_for_char(ch, bold=bold))
+
+    for i in range(1, len(char_fonts)):
+        next_is_ascii_alnum = (
+            i + 1 < len(text) and text[i + 1].isascii() and text[i + 1].isalnum()
+        )
+        if (
+            text[i] in indic_attached_punct
+            and char_fonts[i - 1] not in (latin_font, "\n")
+            and not next_is_ascii_alnum
+        ):
+            char_fonts[i] = char_fonts[i - 1]
 
     for i in range(1, len(char_fonts) - 1):
         if (

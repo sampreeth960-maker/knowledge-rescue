@@ -1,10 +1,12 @@
 """Trade categories, languages, and workshop endpoints."""
 
-from typing import List, Optional
+from dataclasses import asdict
+from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
+from app.core.auth import AuthPrincipal, require_master_or_reviewer
 from app.db.session import get_db
 from app.schemas.trade import (
     LanguageRead,
@@ -14,8 +16,35 @@ from app.schemas.trade import (
     WorkshopRead,
 )
 from app.services import trade_service
+from app.services.question_banks import get_question_bank_catalog, get_questions_for_trade
 
 router = APIRouter(tags=["Trades, Languages & Workshops"])
+
+
+@router.get(
+    "/trades/question-banks/catalog",
+    summary="List adaptive interview question bank counts and categories across all 5 trades",
+)
+def get_question_bank_catalog_route() -> Dict[str, Any]:
+    """Return total counts, per-trade categories, and 12 completeness dimensions."""
+    return get_question_bank_catalog()
+
+
+@router.get(
+    "/trades/{slug}/question-bank",
+    summary="List modular adaptive interview questions strictly for one trade",
+)
+def get_trade_question_bank_route(slug: str) -> Dict[str, Any]:
+    """Return the trade-isolated adaptive question bank for a given trade slug."""
+    try:
+        questions = get_questions_for_trade(slug)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return {
+        "trade": slug,
+        "total_questions": len(questions),
+        "questions": [asdict(item) for item in questions],
+    }
 
 
 @router.get("/trades", response_model=List[TradeRead], summary="List trade categories")
@@ -36,6 +65,7 @@ def list_trades(
 def create_trade(
     payload: TradeCreate,
     db: Session = Depends(get_db),
+    _principal: AuthPrincipal = Depends(require_master_or_reviewer),
 ) -> TradeRead:
     """Register an additional skilled trade category."""
     return trade_service.create_trade(db, payload)
@@ -60,6 +90,7 @@ def list_languages(
 def list_workshops(
     trade_id: Optional[int] = Query(default=None, ge=1),
     db: Session = Depends(get_db),
+    _principal: AuthPrincipal = Depends(require_master_or_reviewer),
 ) -> List[WorkshopRead]:
     """Return registered workshops."""
     return trade_service.list_workshops(db, trade_id=trade_id)
@@ -74,6 +105,7 @@ def list_workshops(
 def create_workshop(
     payload: WorkshopCreate,
     db: Session = Depends(get_db),
+    _principal: AuthPrincipal = Depends(require_master_or_reviewer),
 ) -> WorkshopRead:
     """Register a workshop or training center."""
     return trade_service.create_workshop(db, payload)

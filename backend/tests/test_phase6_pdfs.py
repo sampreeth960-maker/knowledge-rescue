@@ -14,6 +14,7 @@ from app.core.errors import StorageError
 from app.db.session import reset_db_manager
 from app.main import create_app
 from app.services.storage_service import StorageService
+from tests.conftest import auth_login
 
 
 def _extract_normalized_text(pdf_bytes: bytes) -> str:
@@ -98,6 +99,7 @@ def _create_verified_electrical_guide(client: TestClient) -> tuple[dict, dict, d
         "/api/workshops",
         json={"name": "Secunderabad Safe Power Works", "city": "Secunderabad", "state": "Telangana", "trade_id": elec["id"]},
     ).json()
+    auth_login(client, "reviewer_elec", "KR-ELEC-2026")
     author = client.post(
         "/api/workers",
         json={
@@ -238,6 +240,7 @@ def test_motorcycle_pdf_template_sections_a4_and_checksum(client: TestClient) ->
 
 def test_electrician_pdf_template_mandatory_safety_and_reviewer(client: TestClient) -> None:
     guide, author, reviewer = _create_verified_electrical_guide(client)
+    auth_login(client, "reviewer_elec", "KR-ELEC-2026")
     assert (
         client.post(
             f"/api/guides/{guide['id']}/status",
@@ -527,6 +530,7 @@ def test_storage_path_traversal_and_restart_persistence(make_test_settings) -> N
     reset_db_manager()
     app1 = create_app(clear_settings)
     with TestClient(app1) as c1:
+        auth_login(c1, "master_moto", clear_settings.demo_master_pin)
         guide, _master = _create_verified_motorcycle_guide(c1)
         doc = c1.post(
             f"/api/guides/{guide['id']}/pdfs",
@@ -542,6 +546,7 @@ def test_storage_path_traversal_and_restart_persistence(make_test_settings) -> N
     reset_db_manager()
     app2 = create_app(clear_settings)
     with TestClient(app2) as c2:
+        auth_login(c2, "master_moto", clear_settings.demo_master_pin)
         listed = c2.get(f"/api/guides/{gid}/pdfs").json()
         assert len(listed) == 1
         assert listed[0]["id"] == doc_id
@@ -558,3 +563,17 @@ def test_docker_compose_mounts_persistent_pdfs_volume() -> None:
     assert "knowledge_rescue_pdfs_data" in text
     assert "knowledge_rescue_sqlite_data" in text
     assert "knowledge_rescue_documents_data" in text
+
+
+def test_format_mixed_script_markup_keeps_indic_punctuation_and_splits_latin() -> None:
+    from app.services.pdf.fonts import format_mixed_script_markup
+
+    telugu_end = format_mixed_script_markup("ఇంజిన్ వేడెక్కుతోంది.")
+    assert telugu_end == '<font name="NotoSansTelugu">ఇంజిన్ వేడెక్కుతోంది.</font>'
+
+    kannada_end = format_mixed_script_markup("ಎಂಜಿನ್ ಬಿಸಿಯಾಗುತ್ತಿದೆ.")
+    assert kannada_end == '<font name="NotoSansKannada">ಎಂಜಿನ್ ಬಿಸಿಯಾಗುತ್ತಿದೆ.</font>'
+
+    mixed = format_mixed_script_markup("క్లచ్ (Clutch slips on steep incline) జారుతోంది.")
+    assert '<font name="NotoSans"> (Clutch slips on steep incline) </font>' in mixed
+    assert mixed.endswith('<font name="NotoSansTelugu">జారుతోంది.</font>')

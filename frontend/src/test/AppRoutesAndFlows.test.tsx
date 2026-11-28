@@ -255,7 +255,8 @@ describe("Knowledge Rescue Phase 2 UI", () => {
   it("registers all 17 application routes cleanly", async () => {
     const routes: Array<[string, RegExp]> = [
       ["/", /Preserving Experience/i],
-      ["/role", /Role Selection & Worker Profile/i],
+      ["/role", /Master Workbench/i],
+      ["/login", /Welcome to Knowledge Rescue/i],
       ["/trade", /Trade Profile Selection/i],
       ["/language", /Language Selection & Capability Transparency/i],
       ["/master", /Master Workbench/i],
@@ -331,13 +332,29 @@ describe("Knowledge Rescue Phase 2 UI", () => {
     const createSpy = vi.spyOn(apiClient, "createInterview");
     renderAt("/master/record");
 
-    await screen.findByLabelText(/Repair \/ Troubleshooting Topic/i);
+    const masterNameInput = await screen.findByLabelText(/Master Name/i);
+    expect(masterNameInput).toHaveValue("");
+    const tradeSelect = screen.getByLabelText(/Select Trade/i);
+    expect(tradeSelect).toHaveValue("");
+
+    await user.click(screen.getByRole("button", { name: /Start Interview/i }));
+    expect(
+      await screen.findByText(/Please enter the Master Name/i)
+    ).toBeInTheDocument();
+
+    await user.type(masterNameInput, "Suresh Master");
+    await user.click(screen.getByRole("button", { name: /Start Interview/i }));
+    expect(
+      await screen.findByText(/Please select a trade before starting/i)
+    ).toBeInTheDocument();
+
+    await user.selectOptions(tradeSelect, "1");
     await user.type(screen.getByLabelText(/Repair \/ Troubleshooting Topic/i), "Brake noise");
     await user.type(
-      screen.getByLabelText(/Problem Description/i),
+      screen.getByPlaceholderText(/Describe what the worker observes first/i),
       "Rear drum squeaks when braking."
     );
-    await user.click(screen.getByRole("button", { name: /Continue to Interview/i }));
+    await user.click(screen.getByRole("button", { name: /Start Interview/i }));
 
     expect(
       await screen.findByText(/Please confirm the initial problem transcript statement/i)

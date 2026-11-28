@@ -7,8 +7,9 @@ import {
   GuideStatusBadge,
   OriginBadge,
 } from "../components/StatusBadges";
+import { TealLabel } from "../components/TealPrimitives";
 import { useAppContext } from "../context/AppContext";
-import { getTradeTerminology } from "../utils/tradeTerminology";
+import { getTradeTerminology, TRADE_METADATA_LABELS } from "../utils/tradeTerminology";
 
 function StringListSection({
   title,
@@ -23,27 +24,27 @@ function StringListSection({
 }) {
   const toneBorder =
     tone === "confirmed"
-      ? "border-[#758777]/40 bg-[#758777]/10"
+      ? "border-[#2f7d57]/30 bg-[#2f7d57]/5"
       : tone === "hypothesis"
-        ? "border-[#416B8A]/30 bg-[#416B8A]/5"
+        ? "border-[#cdc8f6] bg-[#cdc8f6]/15"
         : tone === "warning"
-          ? "border-amber-300 bg-amber-50"
-          : "border-[#E7E5DF] bg-[#F7F6F2]";
+          ? "border-[#8c7b33]/40 bg-[#fcfaf2]"
+          : "border-[#e2e0d6] bg-[#faf9f6]";
 
   return (
-    <section className={`rounded-xl border p-4 ${toneBorder}`}>
+    <section className={`rounded-2xl border p-5 ${toneBorder}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-heading text-sm font-bold text-[#172536]">{title}</h3>
+        <h3 className="text-sm font-semibold tracking-tight text-[#10292d]">{title}</h3>
         {sourceNote && (
-          <span className="rounded bg-white/80 px-2 py-0.5 text-[11px] text-[#777B80]">
+          <span className="rounded-full border border-[#e2e0d6] bg-white px-2.5 py-0.5 text-[11px] text-[#66726f]">
             Source: {sourceNote}
           </span>
         )}
       </div>
       {items.length === 0 ? (
-        <p className="mt-1.5 text-sm italic text-[#777B80]">Not provided.</p>
+        <p className="mt-2 text-sm italic text-[#66726f]">Not provided.</p>
       ) : (
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-[#172536]">
+        <ul className="mt-2.5 list-disc space-y-1.5 pl-5 text-sm text-[#10292d]">
           {items.map((item, idx) => (
             <li key={idx}>{item}</li>
           ))}
@@ -55,7 +56,7 @@ function StringListSection({
 
 export function GuideDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { roleMode } = useAppContext();
+  const { authUser, round2DemoAccess, roleMode } = useAppContext();
   const [guide, setGuide] = useState<KnowledgeGuide | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -100,7 +101,7 @@ export function GuideDetailPage() {
         title="Structured Knowledge Guide"
         breadcrumbs={[{ label: "Library", to: "/library" }, { label: "Guide Detail" }]}
       >
-        <div className="rounded-xl border border-[#E7E5DF] bg-white p-6 text-sm text-[#777B80]">
+        <div className="kr-paper p-6 text-sm text-[#66726f]">
           Loading structured guide...
         </div>
       </AppShell>
@@ -113,15 +114,25 @@ export function GuideDetailPage() {
         title="Guide Unavailable"
         breadcrumbs={[{ label: "Library", to: "/library" }, { label: "Unavailable" }]}
       >
-        <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-5 text-sm text-red-900">
+        <div
+          role="alert"
+          className="rounded-2xl border border-red-300 bg-red-50 p-5 text-sm text-red-900"
+        >
           {error || "Knowledge guide could not be loaded."}
         </div>
-        <Link
-          to="/library"
-          className="inline-block rounded-lg bg-[#172536] px-4 py-2 text-sm font-semibold text-white"
-        >
-          Back to Knowledge Library
-        </Link>
+        <div className="flex flex-wrap gap-3">
+          {!authUser && !round2DemoAccess && (
+            <Link
+              to={`/login?next=${encodeURIComponent(`/master/guide/${id ?? ""}`)}`}
+              className="kr-btn kr-btn-lilac"
+            >
+              Sign In
+            </Link>
+          )}
+          <Link to="/library" className="kr-btn kr-btn-dark">
+            Back to Knowledge Library
+          </Link>
+        </div>
       </AppShell>
     );
   }
@@ -146,19 +157,22 @@ export function GuideDetailPage() {
       title={activeRev?.title ?? guide.title}
       subtitle={activeRev?.summary || guide.summary || "Structured workshop procedure"}
       breadcrumbs={[
-        { label: roleMode === "apprentice" ? "Apprentice" : "Master", to: roleMode === "apprentice" ? "/apprentice" : "/master" },
+        {
+          label: roleMode === "apprentice" ? "Apprentice" : "Master",
+          to: roleMode === "apprentice" ? "/apprentice" : "/master",
+        },
         { label: "Library", to: "/library" },
         { label: `Guide #${guide.id}` },
       ]}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E7E5DF] bg-white p-4 shadow-sm">
+      <div className="kr-paper flex flex-wrap items-center justify-between gap-3 px-5 py-4">
         <div className="flex flex-wrap items-center gap-2">
           <GuideStatusBadge status={guide.status} />
           <OriginBadge originType={guide.origin_type} isDemo={guide.is_demo} />
-          <span className="rounded border border-[#E7E5DF] bg-[#F7F6F2] px-2.5 py-0.5 text-xs font-medium text-[#172536]">
+          <span className="rounded-full border border-[#e2e0d6] bg-[#faf9f6] px-3 py-0.5 text-xs font-medium text-[#10292d]">
             {guide.trade_name ?? "Trade"}
           </span>
-          <span className="text-xs text-[#777B80]">
+          <span className="font-mono text-[11px] text-[#66726f]">
             Rev {activeRev?.revision_number ?? guide.current_revision_number} · Lang:{" "}
             {guide.language_code.toUpperCase()}
           </span>
@@ -169,13 +183,13 @@ export function GuideDetailPage() {
             <>
               <Link
                 to={`/master/guide/${guide.id}/edit`}
-                className="rounded-lg border border-[#416B8A] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#416B8A] hover:bg-[#416B8A]/10"
+                className="kr-btn kr-btn-ghost !min-h-[34px] !px-4 text-xs"
               >
                 Edit Guide
               </Link>
               <Link
                 to={`/master/guide/${guide.id}/approve`}
-                className="rounded-lg bg-[#172536] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#172536]/90"
+                className="kr-btn kr-btn-dark !min-h-[34px] !px-4 text-xs"
               >
                 Review &amp; Approve
               </Link>
@@ -183,7 +197,7 @@ export function GuideDetailPage() {
           )}
           <Link
             to={`/pdf/${guide.id}`}
-            className="rounded-lg border border-[#E7E5DF] bg-[#F7F6F2] px-3.5 py-1.5 text-xs font-semibold text-[#172536] hover:bg-[#E7E5DF]/60"
+            className="kr-btn kr-btn-lilac !min-h-[34px] !px-4 text-xs"
           >
             Print / PDF Preview
           </Link>
@@ -193,7 +207,7 @@ export function GuideDetailPage() {
       {roleMode !== "apprentice" &&
         guide.status !== "approved" &&
         guide.approved_revision_number !== null && (
-          <div className="rounded-xl border border-[#416B8A]/30 bg-white p-4 text-xs text-[#172536]">
+          <div className="kr-paper p-4 text-xs text-[#10292d]">
             <strong>Revision Status:</strong> Viewing pending Revision{" "}
             {guide.current_revision_number}. Previously approved Revision{" "}
             {guide.approved_revision_number} remains available to apprentices until this revision
@@ -202,70 +216,77 @@ export function GuideDetailPage() {
         )}
 
       {roleMode !== "apprentice" && missingFields.length > 0 && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
-          <strong>Missing Information ({missingFields.length} fields need review):</strong>{" "}
+        <div className="rounded-2xl border border-[#8c7b33]/40 bg-[#fcfaf2] p-4 text-xs text-[#10292d]">
+          <strong className="text-[#8c7b33]">
+            Missing Information ({missingFields.length} fields need review):
+          </strong>{" "}
           {missingFields.map((f) => f.replace(/_/g, " ")).join(", ")}.
         </div>
       )}
 
-      <ElectricalSafetyAlert texts={safetyTexts} isElectrician={terminology.isElectrician} />
+      <ElectricalSafetyAlert
+        texts={safetyTexts}
+        isElectrician={terminology.isElectrician}
+        tradeSlug={guide.trade_slug}
+      />
 
-      <section className="rounded-xl border border-[#E7E5DF] bg-white p-6 shadow-sm">
-        <h2 className="font-heading text-base font-bold text-[#172536]">
+      <section className="kr-paper p-6">
+        <TealLabel>Provenance &amp; Context</TealLabel>
+        <h2 className="mt-2 text-base font-semibold tracking-tight text-[#10292d]">
           Attribution, Equipment &amp; Review Metadata
         </h2>
-        <dl className="mt-3 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
+        <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
           <div>
-            <dt className="text-xs text-[#777B80]">Worker Attribution</dt>
-            <dd className="mt-0.5 font-medium text-[#172536]">
+            <dt className="text-xs text-[#66726f]">Worker Attribution</dt>
+            <dd className="mt-0.5 font-medium text-[#10292d]">
               {guide.author_name || "Not provided."}
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-[#777B80]">Workshop Information</dt>
-            <dd className="mt-0.5 font-medium text-[#172536]">
+            <dt className="text-xs text-[#66726f]">Workshop Information</dt>
+            <dd className="mt-0.5 font-medium text-[#10292d]">
               {guide.workshop_name || "Not provided."}
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-[#777B80]">{terminology.equipmentLabel}</dt>
-            <dd className="mt-0.5 font-medium text-[#172536]">
+            <dt className="text-xs text-[#66726f]">{terminology.equipmentLabel}</dt>
+            <dd className="mt-0.5 font-medium text-[#10292d]">
               {activeRev?.equipment_details || "Not provided."}
             </dd>
             {sources.equipment_details && (
-              <div className="text-[11px] text-[#777B80]">Source: {sources.equipment_details}</div>
+              <div className="text-[11px] text-[#66726f]">Source: {sources.equipment_details}</div>
             )}
           </div>
           <div>
-            <dt className="text-xs text-[#777B80]">
-              {terminology.isElectrician ? "Circuit or Equipment Location" : "Problem Location"}
-            </dt>
-            <dd className="mt-0.5 font-medium text-[#172536]">
+            <dt className="text-xs text-[#66726f]">{terminology.locationLabel}</dt>
+            <dd className="mt-0.5 font-medium text-[#10292d]">
               {activeRev?.circuit_or_location || "Not provided."}
             </dd>
             {sources.circuit_or_location && (
-              <div className="text-[11px] text-[#777B80]">Source: {sources.circuit_or_location}</div>
+              <div className="text-[11px] text-[#66726f]">
+                Source: {sources.circuit_or_location}
+              </div>
             )}
           </div>
           <div>
-            <dt className="text-xs text-[#777B80]">{terminology.conditionsLabel}</dt>
-            <dd className="mt-0.5 font-medium text-[#172536]">
+            <dt className="text-xs text-[#66726f]">{terminology.conditionsLabel}</dt>
+            <dd className="mt-0.5 font-medium text-[#10292d]">
               {activeRev?.conditions || "Not provided."}
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-[#777B80]">
+            <dt className="text-xs text-[#66726f]">
               {terminology.isElectrician ? "Qualified Reviewer Information" : "Reviewer"}
             </dt>
-            <dd className="mt-0.5 font-medium text-[#172536]">
+            <dd className="mt-0.5 font-medium text-[#10292d]">
               {activeRev?.reviewer_name_snapshot
                 ? `${activeRev.reviewer_name_snapshot} (${(activeRev.reviewer_role_snapshot ?? "reviewer").replace(/_/g, " ")})`
                 : "Not provided."}
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-[#777B80]">Created / Modified</dt>
-            <dd className="mt-0.5 text-xs text-[#172536]">
+            <dt className="text-xs text-[#66726f]">Created / Modified</dt>
+            <dd className="mt-0.5 text-xs text-[#10292d]">
               Created: {new Date(guide.created_at).toLocaleString()} · Updated:{" "}
               {new Date(guide.updated_at).toLocaleString()}
             </dd>
@@ -273,18 +294,18 @@ export function GuideDetailPage() {
         </dl>
       </section>
 
-      <section className="rounded-xl border border-[#E7E5DF] bg-white p-6 shadow-sm">
+      <section className="kr-paper p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-heading text-base font-bold text-[#172536]">
+          <h2 className="text-base font-semibold tracking-tight text-[#10292d]">
             {terminology.problemLabel}
           </h2>
           {sources.problem_description && (
-            <span className="rounded bg-[#F7F6F2] px-2 py-0.5 text-[11px] text-[#777B80]">
+            <span className="rounded-full border border-[#e2e0d6] bg-[#faf9f6] px-2.5 py-0.5 text-[11px] text-[#66726f]">
               Source: {sources.problem_description}
             </span>
           )}
         </div>
-        <p className="mt-2 text-sm text-[#172536]">
+        <p className="mt-2.5 text-sm leading-relaxed text-[#10292d]">
           {activeRev?.problem_description || "Not provided."}
         </p>
       </section>
@@ -315,9 +336,27 @@ export function GuideDetailPage() {
         />
       </div>
 
-      {terminology.isElectrician && (
+      {activeRev?.trade_metadata && Object.keys(activeRev.trade_metadata).length > 0 && (
+        <section className="kr-paper p-6">
+          <h2 className="text-base font-semibold tracking-tight text-[#10292d]">
+            {terminology.displayName} Trade Specifications
+          </h2>
+          <dl className="mt-3 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
+            {Object.entries(activeRev.trade_metadata).map(([k, v]) => (
+              <div key={k}>
+                <dt className="text-xs text-[#66726f]">
+                  {TRADE_METADATA_LABELS[k] ?? k.replace(/_/g, " ")}
+                </dt>
+                <dd className="mt-0.5 font-medium text-[#10292d]">{String(v)}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
+
+      {(terminology.isElectrician || (activeRev?.diagnostic_history?.length ?? 0) > 0) && (
         <StringListSection
-          title="Diagnostic History"
+          title={terminology.historyHeading}
           items={activeRev?.diagnostic_history ?? []}
           sourceNote={sources.diagnostic_history}
         />
@@ -325,7 +364,7 @@ export function GuideDetailPage() {
 
       <div className="grid gap-4 md:grid-cols-2">
         <StringListSection
-          title="Tools &amp; Equipment Required"
+          title="Tools & Equipment Required"
           items={activeRev?.tools_required ?? []}
           sourceNote={sources.tools_required}
         />
@@ -337,31 +376,28 @@ export function GuideDetailPage() {
         />
       </div>
 
-      <section className="rounded-xl border border-[#E7E5DF] bg-white p-6 shadow-sm">
+      <section className="kr-paper p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-heading text-base font-bold text-[#172536]">
-            {terminology.isElectrician ? "Work Performed (De-energized Procedure)" : "Repair Procedure"}
+          <h2 className="text-base font-semibold tracking-tight text-[#10292d]">
+            {terminology.procedureLabel}
           </h2>
           {sources.steps && (
-            <span className="rounded bg-[#F7F6F2] px-2 py-0.5 text-[11px] text-[#777B80]">
+            <span className="rounded-full border border-[#e2e0d6] bg-[#faf9f6] px-2.5 py-0.5 text-[11px] text-[#66726f]">
               Source: {sources.steps}
             </span>
           )}
         </div>
         {!activeRev || activeRev.steps.length === 0 ? (
-          <p className="mt-2 text-sm italic text-[#777B80]">Not provided.</p>
+          <p className="mt-2 text-sm italic text-[#66726f]">Not provided.</p>
         ) : (
-          <ol className="mt-3 space-y-3">
+          <ol className="mt-4 space-y-3">
             {activeRev.steps.map((step) => (
-              <li
-                key={step.step_number}
-                className="rounded-lg border border-[#E7E5DF] bg-[#F7F6F2] p-4"
-              >
-                <div className="font-heading text-xs font-bold uppercase text-[#416B8A]">
+              <li key={step.step_number} className="kr-paper-soft p-4">
+                <div className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#8c7b33]">
                   Step {step.step_number}
                 </div>
-                <p className="mt-1 text-sm text-[#172536]">{step.instruction}</p>
-                <div className="mt-1.5 text-xs text-[#777B80]">
+                <p className="mt-1 text-sm text-[#10292d]">{step.instruction}</p>
+                <div className="mt-1.5 text-xs text-[#66726f]">
                   <strong>Provenance / Check:</strong> {step.check_point || "Not provided."}
                 </div>
               </li>
@@ -371,32 +407,32 @@ export function GuideDetailPage() {
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="rounded-xl border border-[#E7E5DF] bg-white p-6 shadow-sm">
+        <section className="kr-paper p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-heading text-base font-bold text-[#172536]">
+            <h2 className="text-base font-semibold tracking-tight text-[#10292d]">
               {terminology.verificationLabel}
             </h2>
             {sources.verification_notes && (
-              <span className="rounded bg-[#F7F6F2] px-2 py-0.5 text-[11px] text-[#777B80]">
+              <span className="rounded-full border border-[#e2e0d6] bg-[#faf9f6] px-2.5 py-0.5 text-[11px] text-[#66726f]">
                 Source: {sources.verification_notes}
               </span>
             )}
           </div>
-          <p className="mt-2 text-sm text-[#172536]">
+          <p className="mt-2 text-sm text-[#10292d]">
             {activeRev?.verification_notes || "Not provided."}
           </p>
         </section>
 
-        <section className="rounded-xl border border-[#E7E5DF] bg-white p-6 shadow-sm">
-          <h2 className="font-heading text-base font-bold text-[#172536]">
+        <section className="kr-paper p-6">
+          <h2 className="text-base font-semibold tracking-tight text-[#10292d]">
             Original Interview Transcript
           </h2>
           {guide.source_transcript_text ? (
-            <pre className="mt-2 max-h-56 overflow-y-auto whitespace-pre-wrap rounded-lg bg-[#F7F6F2] p-3 text-xs text-[#172536]">
+            <pre className="mt-3 max-h-56 overflow-y-auto whitespace-pre-wrap rounded-xl border border-[#e2e0d6] bg-[#faf9f6] p-3.5 text-xs text-[#10292d]">
               {guide.source_transcript_text}
             </pre>
           ) : (
-            <p className="mt-2 text-sm italic text-[#777B80]">Not provided.</p>
+            <p className="mt-2 text-sm italic text-[#66726f]">Not provided.</p>
           )}
         </section>
       </div>

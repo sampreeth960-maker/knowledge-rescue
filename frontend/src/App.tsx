@@ -22,7 +22,7 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={<LandingPage />} />
-      <Route path="/role" element={<RoleSelectionPage />} />
+      <Route path="/role" element={<Navigate to="/master" replace />} />
       <Route path="/trade" element={<TradeSelectionPage />} />
       <Route path="/language" element={<LanguageSelectionPage />} />
 
@@ -39,6 +39,13 @@ export function AppRoutes() {
 
       <Route path="/apprentice" element={<ApprenticeDashboardPage />} />
       <Route path="/apprentice/assistant" element={<ApprenticeAssistantPage />} />
+
+      {/* Round 3 Sign In route (automatically redirects to /master when Round 2 demo access is enabled) */}
+      <Route path="/login" element={<RoleSelectionPage />} />
+      <Route path="/signin" element={<Navigate to="/login" replace />} />
+      <Route path="/register" element={<Navigate to="/login" replace />} />
+      <Route path="/signup" element={<Navigate to="/login" replace />} />
+      <Route path="/apprentice/register" element={<Navigate to="/login" replace />} />
 
       <Route path="/settings/voice" element={<VoiceSettingsPage />} />
       <Route path="/settings/application" element={<ApplicationSettingsPage />} />

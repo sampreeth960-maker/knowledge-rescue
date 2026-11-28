@@ -64,6 +64,12 @@ export interface SpeechRecognitionLike {
   onend: (() => void) | null;
   onerror: ((event: { error?: string; message?: string }) => void) | null;
   onresult: ((event: SpeechRecognitionResultEventLike) => void) | null;
+  onaudiostart?: (() => void) | null;
+  onsoundstart?: (() => void) | null;
+  onspeechstart?: (() => void) | null;
+  onspeechend?: (() => void) | null;
+  onsoundend?: (() => void) | null;
+  onaudioend?: (() => void) | null;
   start: () => void;
   stop: () => void;
   abort: () => void;
@@ -144,58 +150,99 @@ export function stopGlobalSpeechPlayback(): void {
   }
 }
 
+export function formatRecordingDuration(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+export function normalizeUnicodeTranscript(text: string): string {
+  return text
+    .normalize("NFC")
+    .replace(/\s+/g, " ")
+    .replace(/\s+([,.;:!?।])/gu, "$1")
+    .trim();
+}
+
 /**
  * Merge newly recognized final speech into an existing transcript without duplicating
  * repeated phrases or overlapping suffixes commonly emitted by Web Speech API.
+ * Preserves Unicode scripts (Telugu, Hindi, Tamil, Kannada, Malayalam) and punctuation.
  */
 export function mergeTranscriptSegment(existing: string, incoming: string): string {
-  const cleanIncoming = incoming.replace(/\s+/g, " ").trim();
-  if (!cleanIncoming) return existing.trim();
+  const cleanIncoming = normalizeUnicodeTranscript(incoming);
+  if (!cleanIncoming) return normalizeUnicodeTranscript(existing);
 
-  const cleanExisting = existing.replace(/\s+/g, " ").trim();
+  const cleanExisting = normalizeUnicodeTranscript(existing);
   if (!cleanExisting) return cleanIncoming;
 
-  const existingLower = cleanExisting.toLowerCase();
-  const incomingLower = cleanIncoming.toLowerCase();
+  const stripPunct = (s: string) => s.replace(/[,.;:!?।]+$/gu, "").toLowerCase();
+  const existingCore = stripPunct(cleanExisting);
+  const incomingCore = stripPunct(cleanIncoming);
 
-  // Exact duplicate of the trailing segment
-  if (existingLower === incomingLower || existingLower.endsWith(incomingLower)) {
+  // Exact duplicate or punctuation refinement of the trailing segment
+  if (incomingCore === existingCore) {
+    return cleanIncoming.length >= cleanExisting.length ? cleanIncoming : cleanExisting;
+  }
+  if (existingCore.endsWith(incomingCore) && incomingCore.length > 0) {
     return cleanExisting;
   }
 
-  // Overlap check: suffix of existing matches prefix of incoming (by words)
+  // Overlap check: suffix of existing matches prefix of incoming (ignoring punctuation on tokens)
   const existingWords = cleanExisting.split(" ");
   const incomingWords = cleanIncoming.split(" ");
   const maxOverlap = Math.min(existingWords.length, incomingWords.length);
 
   for (let overlap = maxOverlap; overlap >= 1; overlap--) {
-    const tail = existingWords.slice(-overlap).join(" ").toLowerCase();
-    const head = incomingWords.slice(0, overlap).join(" ").toLowerCase();
-    if (tail === head) {
+    const tail = existingWords.slice(-overlap).map(stripPunct).join(" ");
+    const head = incomingWords.slice(0, overlap).map(stripPunct).join(" ");
+    if (tail && tail === head) {
       const remainder = incomingWords.slice(overlap).join(" ");
-      return remainder ? `${cleanExisting} ${remainder}` : cleanExisting;
+      if (!remainder) {
+        // Keep punctuated incoming version if it refined the tail
+        const prefix = existingWords.slice(0, existingWords.length - overlap).join(" ");
+        return prefix ? `${prefix} ${cleanIncoming}` : cleanIncoming;
+      }
+      return `${cleanExisting} ${remainder}`;
     }
   }
 
   return `${cleanExisting} ${cleanIncoming}`;
 }
 
-export function mapSpeechRecognitionError(errorCode?: string): string {
+export function suggestsPoorRecognitionQuality(
+  confidences: number[],
+  noSpeechCount: number
+): string | null {
+  if (noSpeechCount >= 2) {
+    return "Speech detection timed out repeatedly. If workshop background noise is loud or the mic is far away, reduce nearby noise or move closer, or use typed fallback.";
+  }
+  if (confidences.length >= 2) {
+    const avg = confidences.reduce((sum, val) => sum + val, 0) / confidences.length;
+    if (avg > 0 && avg < 0.65) {
+      return "Recognition confidence is low, likely due to background noise or distant speech. Review the captured transcript carefully and correct any misheard technical terms.";
+    }
+  }
+  return null;
+}
+
+export function mapSpeechRecognitionError(errorCode?: string, locale?: string): string {
   switch (errorCode) {
     case "not-allowed":
     case "service-not-allowed":
-      return "Microphone permission was denied or blocked by the browser. Allow microphone access in browser site settings or use the typed text fallback.";
+      return "Microphone permission was denied or blocked by the browser. Click the browser address-bar lock/mic icon to allow microphone access, or use the typed text fallback below.";
     case "audio-capture":
-      return "No active microphone was detected. Connect a microphone or use typed text input.";
+      return "No active microphone was detected. Check that a microphone is connected and selected in OS audio settings, or use typed text input.";
     case "no-speech":
-      return "No speech was detected before timeout. Speak clearly near the microphone or try again.";
+      return "No speech was detected before timeout. Speak clearly near the microphone, reduce surrounding noise if possible, or continue typing below.";
     case "network":
-      return "Browser speech recognition requires browser service connectivity and encountered a network error. Typed text fallback remains available.";
+      return "Browser speech recognition encountered a network error while contacting the browser speech service. Typed text fallback remains available offline.";
     case "language-not-supported":
-      return "The browser speech recognizer does not support this language locale on this device. Use typed text input.";
+      return `The browser speech recognizer does not support ${locale ?? "the selected language locale"} on this device. Your selected language stays preserved without switching to English — please use typed input.`;
     case "aborted":
-      return "Voice recognition was stopped.";
+      return "Voice recognition was stopped cleanly.";
     default:
-      return "Voice recognition encountered an error. You can continue using typed text fallback.";
+      return "Voice recognition encountered an error. You can resume recording or continue using typed text fallback.";
   }
 }

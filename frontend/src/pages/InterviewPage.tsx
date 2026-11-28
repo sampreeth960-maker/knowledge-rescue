@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { apiClient, InterviewQAEntry, InterviewSession } from "../api/client";
 import { AppShell } from "../components/AppShell";
 import { ElectricalSafetyAlert } from "../components/StatusBadges";
+import { TealLabel } from "../components/TealPrimitives";
 import {
   SpeechRecognitionPanel,
   SpeechSynthesisControls,
@@ -18,6 +19,9 @@ export function InterviewPage() {
   const {
     activeSessionId,
     setActiveSessionId,
+    trades,
+    workers,
+    activeTrade,
     voiceSettings,
     selectedLanguageCode,
     setNotification,
@@ -30,11 +34,18 @@ export function InterviewPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const submittingTurnRef = useRef(false);
 
   const [editingQaId, setEditingQaId] = useState<number | null>(null);
   const [editingAnswer, setEditingAnswer] = useState("");
 
   const activeLangCode = session?.language_code ?? selectedLanguageCode;
+  const earlySessionTrade = trades.find((t) => t.id === session?.trade_id);
+  const activeTradeSlug =
+    session?.adaptive_state?.trade_slug ??
+    session?.trade_slug ??
+    earlySessionTrade?.slug ??
+    activeTrade?.slug;
 
   const synthesis = useSpeechSynthesis({
     languageCode: activeLangCode,
@@ -45,6 +56,8 @@ export function InterviewPage() {
 
   const recognition = useSpeechRecognition({
     languageCode: activeLangCode,
+    tradeSlug: activeTradeSlug,
+    checkpointKey: session ? `interview-${session.id}` : undefined,
     onBeforeStart: synthesis.stop,
   });
 
@@ -91,7 +104,7 @@ export function InterviewPage() {
         title="Adaptive Structured Interview"
         breadcrumbs={[{ label: "Master", to: "/master" }, { label: "Interview" }]}
       >
-        <div className="rounded-xl border border-[#E7E5DF] bg-white p-6 text-sm text-[#777B80]">
+        <div className="kr-paper p-6 text-sm text-[#66726f]">
           Loading interview session...
         </div>
       </AppShell>
@@ -104,17 +117,12 @@ export function InterviewPage() {
         title="Adaptive Structured Interview"
         breadcrumbs={[{ label: "Master", to: "/master" }, { label: "Interview" }]}
       >
-        <div className="rounded-xl border border-[#E7E5DF] bg-white p-6">
-          <h2 className="font-heading text-lg font-bold text-[#172536]">
-            No Active Interview Session
-          </h2>
-          <p className="mt-1 text-sm text-[#777B80]">
+        <div className="kr-paper p-6">
+          <h2 className="kr-h2 !text-2xl">No Active Interview Session</h2>
+          <p className="mt-1.5 text-sm text-[#66726f]">
             Start a new knowledge recording first to capture answers and generate a transcript.
           </p>
-          <Link
-            to="/master/record"
-            className="mt-4 inline-block rounded-lg bg-[#172536] px-4 py-2 text-sm font-semibold text-white"
-          >
+          <Link to="/master/record" className="kr-btn kr-btn-dark mt-4">
             Start New Recording
           </Link>
         </div>
@@ -132,34 +140,55 @@ export function InterviewPage() {
   const currentQuestionText = nextQuestion?.question_text ?? fallbackPrompt;
   const progressPct = adaptive?.completion_percent ?? 0;
 
-  const isElectrician =
-    adaptive?.trade_slug === "electrical-work" ||
-    session.trade_id === 2 ||
-    session.topic.toLowerCase().includes("rccb");
-  const terminology = getTradeTerminology(isElectrician ? "electrical-work" : "motorcycle-mechanics");
+  const sessionTrade = trades.find((t) => t.id === session.trade_id);
+  const tradeSlug =
+    adaptive?.trade_slug ?? session.trade_slug ?? sessionTrade?.slug ?? activeTrade?.slug ?? "motorcycle-mechanics";
+  const isElectrician = tradeSlug === "electrical-work";
+  const terminology = getTradeTerminology(tradeSlug);
+  const sessionWorker = workers.find((w) => w.id === session.worker_id);
+  const sessionMasterDisplay =
+    (session.master_name ?? "").trim() ||
+    (sessionWorker && !sessionWorker.is_demo ? sessionWorker.full_name : "");
 
   const isPaused = session.status === "paused";
   const isCompleted = session.status === "completed";
 
-  const submitTurn = async (text: string, statusTag: "answered" | "skipped" | "unknown") => {
-    setError(null);
-    if (recognition.status === "listening") {
+  const submitTurn = async (
+    text: string,
+    statusTag: "answered" | "skipped" | "unknown" | "not_applicable"
+  ) => {
+    if (submittingTurnRef.current) return;
+    if (
+      recognition.status === "listening" ||
+      recognition.status === "waiting_for_speech" ||
+      recognition.status === "restarting" ||
+      recognition.status === "paused"
+    ) {
       recognition.stop();
     }
+    const resolvedText =
+      statusTag === "answered"
+        ? recognition.getLatestTranscript().trim() || text.trim()
+        : text;
+    if (statusTag === "answered" && !resolvedText) return;
+    submittingTurnRef.current = true;
+    setError(null);
     setSubmitting(true);
     try {
       const updated = await apiClient.appendInterviewQA(session.id, {
         question_key: currentQuestionKey,
         question_text: currentQuestionText,
-        answer_text: text,
+        answer_text: resolvedText,
         status_tag: statusTag,
         is_skipped: statusTag === "skipped",
+        duration_seconds: recognition.elapsedSeconds > 0 ? recognition.elapsedSeconds : undefined,
       });
       setSession(updated);
       recognition.clearTranscript();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save answer.");
     } finally {
+      submittingTurnRef.current = false;
       setSubmitting(false);
     }
   };
@@ -236,13 +265,27 @@ export function InterviewPage() {
         { label: "Adaptive Interview" },
       ]}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#416B8A]/30 bg-white px-4 py-3 text-xs text-[#172536]">
+      <div className="kr-paper flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-xs text-[#10292d]">
         <div>
-          <strong>Deterministic Adaptive Interview Engine:</strong> Rule-based extraction tracks known,
-          missing, unclear, and conflicting facts locally (no cloud LLM API keys required).
+          <strong>
+            Deterministic Adaptive Interview Engine ({session.trade_name ?? sessionTrade?.name ?? terminology.displayName}):
+          </strong>{" "}
+          Trade-isolated question bank tracks captured facts, follow-ups, gaps, and conflicts locally.
+          <span className="ml-2 text-[#8c7b33]">
+            {sessionMasterDisplay && (
+              <>
+                Master: <strong>{sessionMasterDisplay}</strong> ·{" "}
+              </>
+            )}
+            Session Trade (Locked):{" "}
+            <strong>{session.trade_name ?? sessionTrade?.name ?? terminology.displayName}</strong> ·{" "}
+            <Link to="/master/record" className="underline hover:text-[#10292d]">
+              Switch trade in new interview
+            </Link>
+          </span>
         </div>
         <div className="flex items-center gap-2">
-          <span className="rounded border border-[#E7E5DF] bg-[#F7F6F2] px-2.5 py-1 font-semibold">
+          <span className="rounded-full border border-[#e2e0d6] bg-[#faf9f6] px-3 py-1 font-medium text-[#10292d]">
             Status: {session.status}
           </span>
           {!isCompleted && (
@@ -250,7 +293,7 @@ export function InterviewPage() {
               type="button"
               disabled={submitting}
               onClick={() => void handlePauseOrResume()}
-              className="rounded-lg border border-[#416B8A] bg-white px-3 py-1 font-semibold text-[#416B8A] hover:bg-[#416B8A]/10"
+              className="kr-btn kr-btn-lilac !min-h-[34px] !px-3.5 text-xs"
             >
               {isPaused ? "Resume Interview" : "Pause Interview"}
             </button>
@@ -261,28 +304,40 @@ export function InterviewPage() {
       {adaptive?.safety_alert.level === "critical" ? (
         <div
           role="alert"
-          className="rounded-xl border-2 border-red-400 bg-red-50 p-4 text-sm text-red-950"
+          className="rounded-2xl border-2 border-red-400 bg-red-50 p-4 text-sm text-red-950"
         >
-          <div className="font-heading text-sm font-bold uppercase tracking-wide text-red-900">
-            Immediate Electrical Safety Warning ({adaptive.safety_alert.hazards_detected.join(", ")})
+          <div className="font-mono text-xs font-bold uppercase tracking-wider text-red-900">
+            Immediate {isElectrician ? "Electrical" : terminology.displayName} Safety Warning (
+            {adaptive.safety_alert.hazards_detected.join(", ")})
           </div>
           <p className="mt-1">{adaptive.safety_alert.warning_message}</p>
         </div>
       ) : (
         <ElectricalSafetyAlert
-          texts={[session.topic, session.initial_problem, ...session.qa_entries.map((q) => q.answer_text)]}
+          texts={[
+            session.topic,
+            session.initial_problem,
+            ...session.qa_entries.map((q) => q.answer_text),
+          ]}
           isElectrician={isElectrician}
+          tradeSlug={tradeSlug}
         />
       )}
 
       {error && (
-        <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-900">
+        <div
+          role="alert"
+          className="rounded-2xl border border-red-300 bg-red-50 p-3.5 text-sm text-red-900"
+        >
           {error}
         </div>
       )}
 
       {isPaused && (
-        <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+        <div
+          role="status"
+          className="rounded-2xl border border-[#8c7b33]/40 bg-[#fcfaf2] p-4 text-sm text-[#10292d]"
+        >
           <strong>Interview Paused:</strong> All extracted facts, unknown fields, and answers are
           saved in SQLite. Click <strong>Resume Interview</strong> above or submit your next answer
           to continue cleanly from where you left off.
@@ -291,33 +346,68 @@ export function InterviewPage() {
 
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="space-y-6 lg:col-span-7">
-          <section className="space-y-4 rounded-xl border border-[#E7E5DF] bg-white p-6 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#777B80]">
-              <span>
+          <section className="kr-paper space-y-4 p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#66726f]">
+              <TealLabel>
                 {nextQuestion
                   ? `Adaptive Focus: ${nextQuestion.label} (${nextQuestion.reason.replace(/_/g, " ")})`
                   : "Core Knowledge Complete"}
+              </TealLabel>
+              <span className="kr-tabular font-mono text-[11px] font-medium text-[#10292d]">
+                {progressPct}% required facts covered
               </span>
-              <span>{progressPct}% required facts covered</span>
             </div>
-            <div className="h-2 w-full overflow-hidden rounded-full bg-[#F7F6F2]">
+            <div className="h-2 w-full overflow-hidden rounded-full bg-[#f5f4ee]">
               <div
-                className="h-full rounded-full bg-[#416B8A] transition-all"
+                className="h-full rounded-full bg-[#0f3238] transition-all"
                 style={{ width: `${progressPct}%` }}
               />
             </div>
 
             {adaptive?.interview_sufficient ? (
-              <div className="rounded-lg border border-[#758777]/40 bg-[#758777]/10 p-4 text-sm text-[#172536]">
+              <div className="rounded-xl border border-[#2f7d57]/30 bg-[#2f7d57]/10 p-4 text-sm text-[#10292d]">
                 <strong>Sufficient Information Collected:</strong> All required {terminology.displayName}{" "}
                 fields are covered with no unresolved conflicts or ambiguities. You can proceed to
                 Transcript Review or add optional notes below.
               </div>
             ) : null}
 
-            <h2 className="font-heading text-xl font-bold text-[#172536]">
-              {currentQuestionText}
-            </h2>
+            <h2 className="kr-h2 !text-2xl sm:!text-[28px]">{currentQuestionText}</h2>
+
+            {nextQuestion &&
+              (nextQuestion.category ||
+                nextQuestion.importance_level ||
+                nextQuestion.safety_classification) && (
+                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  {nextQuestion.category && (
+                    <span className="rounded-full border border-[#e2e0d6] bg-[#faf9f6] px-2.5 py-0.5 font-medium text-[#0f3238]">
+                      Category: {nextQuestion.category}
+                    </span>
+                  )}
+                  {nextQuestion.importance_level && (
+                    <span className="rounded-full border border-[#8c7b33]/40 bg-[#fcfaf2] px-2.5 py-0.5 font-medium text-[#8c7b33]">
+                      Importance: {nextQuestion.importance_level}
+                    </span>
+                  )}
+                  {nextQuestion.safety_classification && (
+                    <span
+                      className={`rounded-full border px-2.5 py-0.5 font-medium ${nextQuestion.safety_classification === "Hazardous" ||
+                        nextQuestion.safety_classification === "Expert-only"
+                        ? "border-red-300 bg-red-50 text-red-900"
+                        : "border-[#e2e0d6] bg-[#faf9f6] text-[#66726f]"
+                        }`}
+                    >
+                      Safety: {nextQuestion.safety_classification}
+                    </span>
+                  )}
+                </div>
+              )}
+
+            {nextQuestion?.question_intent && (
+              <p className="text-xs text-[#66726f]">
+                <strong>Why this matters:</strong> {nextQuestion.question_intent}
+              </p>
+            )}
 
             <SpeechSynthesisControls
               personality="master"
@@ -329,16 +419,19 @@ export function InterviewPage() {
             <SpeechRecognitionPanel
               title="Worker Answer Capture (Microphone or Typed Fallback)"
               recognition={recognition}
+              tradeSlug={tradeSlug}
               placeholder="Speak into microphone or type the master worker's response..."
               showConfirmCheckbox={false}
             />
 
-            <div className="flex flex-wrap gap-2.5">
+            <div className="flex flex-wrap gap-2.5 pt-1">
               <button
                 type="button"
                 disabled={submitting || isCompleted || !recognition.finalTranscript.trim()}
-                onClick={() => void submitTurn(recognition.finalTranscript.trim(), "answered")}
-                className="rounded-lg bg-[#172536] px-4 py-2 text-sm font-semibold text-white hover:bg-[#172536]/90 disabled:opacity-50"
+                onClick={() =>
+                  void submitTurn(recognition.getLatestTranscript().trim(), "answered")
+                }
+                className="kr-btn kr-btn-dark"
               >
                 Confirm Answer &amp; Next
               </button>
@@ -346,7 +439,7 @@ export function InterviewPage() {
                 type="button"
                 disabled={submitting || isCompleted}
                 onClick={() => void submitTurn("Skipped during interview", "skipped")}
-                className="rounded-lg border border-[#E7E5DF] bg-white px-3 py-2 text-xs font-semibold text-[#777B80] hover:text-[#172536]"
+                className="kr-btn kr-btn-ghost !min-h-[38px] !px-4 text-xs"
               >
                 Skip Question
               </button>
@@ -356,31 +449,43 @@ export function InterviewPage() {
                 onClick={() =>
                   void submitTurn("I don't know / did not observe this", "unknown")
                 }
-                className="rounded-lg border border-[#E7E5DF] bg-white px-3 py-2 text-xs font-semibold text-[#777B80] hover:text-[#172536]"
+                className="kr-btn kr-btn-ghost !min-h-[38px] !px-4 text-xs"
               >
                 &quot;I don&apos;t know&quot;
               </button>
+              <button
+                type="button"
+                disabled={submitting || isCompleted}
+                onClick={() =>
+                  void submitTurn("Not applicable for this case", "not_applicable")
+                }
+                className="kr-btn kr-btn-ghost !min-h-[38px] !px-4 text-xs"
+              >
+                Not Applicable
+              </button>
             </div>
+            {adaptive?.safety_disclaimer && (
+              <p className="border-t border-[#e2e0d6] pt-3 text-[11px] leading-relaxed text-[#66726f]">
+                {adaptive.safety_disclaimer}
+              </p>
+            )}
           </section>
 
-          <section className="rounded-xl border border-[#E7E5DF] bg-white p-6 shadow-sm">
-            <h3 className="font-heading text-base font-bold text-[#172536]">
+          <section className="kr-paper p-6">
+            <h3 className="text-base font-medium tracking-tight text-[#10292d]">
               Interview History &amp; Answer Corrections ({session.qa_entries.length})
             </h3>
             {session.qa_entries.length === 0 ? (
-              <p className="mt-2 text-sm text-[#777B80]">No answers recorded yet.</p>
+              <p className="mt-2 text-sm text-[#66726f]">No answers recorded yet.</p>
             ) : (
               <div className="mt-3 space-y-3">
                 {session.qa_entries.map((entry) => (
-                  <div
-                    key={entry.id}
-                    className="rounded-lg border border-[#E7E5DF] bg-[#F7F6F2] p-3.5 text-sm"
-                  >
-                    <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#416B8A]">
+                  <div key={entry.id} className="kr-paper-soft p-4 text-sm">
+                    <div className="flex items-center justify-between gap-2 text-xs font-medium text-[#8c7b33]">
                       <span>
                         Q{entry.sequence_no}: {entry.question_text}
                       </span>
-                      <span className="rounded bg-white px-2 py-0.5 text-[11px] text-[#777B80]">
+                      <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] text-[#66726f]">
                         {entry.status_tag}
                       </span>
                     </div>
@@ -391,20 +496,20 @@ export function InterviewPage() {
                           rows={2}
                           value={editingAnswer}
                           onChange={(e) => setEditingAnswer(e.target.value)}
-                          className="w-full rounded border border-[#E7E5DF] bg-white px-2.5 py-1.5 text-sm"
+                          className="kr-input"
                         />
                         <div className="flex gap-2">
                           <button
                             type="button"
                             onClick={() => void handleSaveEdit(entry)}
-                            className="rounded bg-[#172536] px-3 py-1 text-xs font-semibold text-white"
+                            className="kr-btn kr-btn-dark !min-h-[32px] !px-3.5 text-xs"
                           >
                             Save Correction
                           </button>
                           <button
                             type="button"
                             onClick={() => setEditingQaId(null)}
-                            className="rounded border border-[#E7E5DF] bg-white px-3 py-1 text-xs font-semibold text-[#777B80]"
+                            className="kr-btn kr-btn-ghost !min-h-[32px] !px-3.5 text-xs"
                           >
                             Cancel
                           </button>
@@ -413,21 +518,21 @@ export function InterviewPage() {
                     ) : (
                       <div className="mt-1.5 space-y-1">
                         <div className="flex items-start justify-between gap-3">
-                          <p className="text-[#172536]">{entry.answer_text}</p>
+                          <p className="text-[#10292d]">{entry.answer_text}</p>
                           <button
                             type="button"
                             onClick={() => {
                               setEditingQaId(entry.id);
                               setEditingAnswer(entry.answer_text);
                             }}
-                            className="shrink-0 text-xs font-semibold text-[#416B8A] hover:underline"
+                            className="shrink-0 text-xs font-medium text-[#0f3238] hover:underline"
                           >
                             Edit
                           </button>
                         </div>
                         {entry.original_answer_text &&
                           entry.original_answer_text !== entry.answer_text && (
-                            <div className="text-xs text-[#777B80]">
+                            <div className="text-xs text-[#66726f]">
                               Original statement: {entry.original_answer_text}
                             </div>
                           )}
@@ -444,12 +549,12 @@ export function InterviewPage() {
           {adaptive && adaptive.conflicting_facts.length > 0 && (
             <section
               role="alert"
-              className="rounded-xl border border-amber-400 bg-amber-50 p-5 shadow-sm"
+              className="rounded-2xl border border-[#8c7b33]/50 bg-[#fcfaf2] p-5"
             >
-              <h3 className="font-heading text-sm font-bold text-amber-950">
+              <h3 className="text-sm font-semibold text-[#8c7b33]">
                 Conflicting Information ({adaptive.conflicting_facts.length})
               </h3>
-              <ul className="mt-2 space-y-1.5 text-xs text-amber-900">
+              <ul className="mt-2 space-y-1.5 text-xs text-[#10292d]">
                 {adaptive.conflicting_facts.map((c, idx) => (
                   <li key={idx}>• {c.summary}</li>
                 ))}
@@ -458,37 +563,38 @@ export function InterviewPage() {
           )}
 
           {adaptive && adaptive.unclear_facts.length > 0 && (
-            <section className="rounded-xl border border-[#416B8A]/40 bg-white p-5 shadow-sm">
-              <h3 className="font-heading text-sm font-bold text-[#172536]">
+            <section className="kr-paper p-5">
+              <h3 className="text-sm font-semibold text-[#10292d]">
                 Unclear / Ambiguous Information ({adaptive.unclear_facts.length})
               </h3>
-              <ul className="mt-2 space-y-1.5 text-xs text-[#416B8A]">
+              <ul className="mt-2 space-y-1.5 text-xs text-[#66726f]">
                 {adaptive.unclear_facts.map((u, idx) => (
                   <li key={idx}>
-                    <strong>{u.field.replace(/_/g, " ")}:</strong> {u.reason}
+                    <strong className="text-[#10292d]">{u.field.replace(/_/g, " ")}:</strong>{" "}
+                    {u.reason}
                   </li>
                 ))}
               </ul>
             </section>
           )}
 
-          <section className="rounded-xl border border-[#E7E5DF] bg-white p-5 shadow-sm">
-            <h3 className="font-heading text-base font-bold text-[#172536]">
+          <section className="kr-paper p-5">
+            <h3 className="text-base font-medium tracking-tight text-[#10292d]">
               Captured Facts ({knownEntries.length})
             </h3>
             {knownEntries.length === 0 ? (
-              <p className="mt-2 text-xs text-[#777B80]">No structured facts extracted yet.</p>
+              <p className="mt-2 text-xs text-[#66726f]">No structured facts extracted yet.</p>
             ) : (
               <dl className="mt-3 space-y-2 text-xs">
                 {knownEntries.map(([key, val]) => (
-                  <div key={key} className="rounded bg-[#F7F6F2] px-2.5 py-2">
-                    <dt className="flex items-center justify-between font-semibold text-[#416B8A]">
+                  <div key={key} className="kr-paper-soft px-3 py-2">
+                    <dt className="flex items-center justify-between font-medium text-[#0f3238]">
                       <span>{key.replace(/_/g, " ")}</span>
-                      <span className="text-[11px] text-[#777B80]">
+                      <span className="kr-tabular text-[11px] text-[#66726f]">
                         conf {Math.round((confidenceScores[key] ?? 0.8) * 100)}%
                       </span>
                     </dt>
-                    <dd className="mt-0.5 text-[#172536]">
+                    <dd className="mt-0.5 text-[#10292d]">
                       {Array.isArray(val) ? val.join("; ") : String(val)}
                     </dd>
                   </div>
@@ -497,12 +603,12 @@ export function InterviewPage() {
             )}
           </section>
 
-          <section className="rounded-xl border border-[#E7E5DF] bg-white p-5 shadow-sm">
-            <h3 className="font-heading text-base font-bold text-[#172536]">
+          <section className="kr-paper p-5">
+            <h3 className="text-base font-medium tracking-tight text-[#10292d]">
               Missing Information ({adaptive?.missing_facts.length ?? 0})
             </h3>
             {!adaptive || adaptive.missing_facts.length === 0 ? (
-              <p className="mt-2 text-xs text-[#374B39]">
+              <p className="mt-2 text-xs text-[#2f7d57]">
                 All required &amp; optional fields addressed.
               </p>
             ) : (
@@ -510,7 +616,7 @@ export function InterviewPage() {
                 {adaptive.missing_facts.map((field) => (
                   <span
                     key={field}
-                    className="rounded border border-[#E7E5DF] bg-[#F7F6F2] px-2 py-0.5 text-[11px] text-[#777B80]"
+                    className="rounded-full border border-[#e2e0d6] bg-[#faf9f6] px-2.5 py-0.5 text-[11px] text-[#66726f]"
                   >
                     {field.replace(/_/g, " ")}
                   </span>
@@ -519,9 +625,55 @@ export function InterviewPage() {
             )}
 
             {adaptive && adaptive.unknown_fields.length > 0 && (
-              <div className="mt-3 text-xs text-[#777B80]">
-                <strong>Marked &ldquo;I don&apos;t know&rdquo;:</strong>{" "}
+              <div className="mt-3 text-xs text-[#66726f]">
+                <strong className="text-[#10292d]">Marked &ldquo;I don&apos;t know&rdquo;:</strong>{" "}
                 {adaptive.unknown_fields.map((f) => f.replace(/_/g, " ")).join(", ")}
+              </div>
+            )}
+
+            {adaptive && (adaptive.not_applicable_fields?.length ?? 0) > 0 && (
+              <div className="mt-2 text-xs text-[#66726f]">
+                <strong className="text-[#10292d]">Marked Not Applicable:</strong>{" "}
+                {(adaptive.not_applicable_fields ?? []).map((f) => f.replace(/_/g, " ")).join(", ")}
+              </div>
+            )}
+
+            {adaptive?.completeness_assessment && (
+              <div className="mt-4 border-t border-[#e2e0d6] pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <h4 className="text-xs font-semibold uppercase tracking-wider text-[#0f3238]">
+                    12-Point Documentation Coverage
+                  </h4>
+                  <span className="kr-tabular text-[11px] text-[#66726f]">
+                    {adaptive.completeness_assessment.provided_count}/
+                    {adaptive.completeness_assessment.dimensions.length} captured
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] text-[#66726f]">
+                  {adaptive.completeness_assessment.completeness_note}
+                </p>
+                <div className="mt-2.5 grid gap-1.5 sm:grid-cols-2">
+                  {adaptive.completeness_assessment.dimensions.map((dim) => {
+                    const badgeColor =
+                      dim.status === "provided"
+                        ? "border-[#2f7d57]/30 bg-[#2f7d57]/10 text-[#10292d]"
+                        : dim.status === "requires_expert_verification"
+                          ? "border-red-300 bg-red-50 text-red-900"
+                          : dim.status === "conflicting" || dim.status === "uncertain"
+                            ? "border-[#8c7b33]/40 bg-[#fcfaf2] text-[#8c7b33]"
+                            : "border-[#e2e0d6] bg-[#faf9f6] text-[#66726f]";
+                    return (
+                      <div
+                        key={dim.key}
+                        className={`rounded-lg border px-2.5 py-1.5 text-[11px] ${badgeColor}`}
+                        title={dim.summary}
+                      >
+                        <div className="font-medium">{dim.label}</div>
+                        <div className="opacity-85">{dim.status.replace(/_/g, " ")}</div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
@@ -529,7 +681,7 @@ export function InterviewPage() {
               type="button"
               disabled={submitting}
               onClick={() => void handleFinishToTranscript()}
-              className="mt-5 w-full rounded-lg bg-[#172536] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#172536]/90"
+              className="kr-btn kr-btn-dark mt-5 w-full"
             >
               Finish &amp; Review Transcript
             </button>

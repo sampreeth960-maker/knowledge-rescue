@@ -27,9 +27,9 @@ function EditableList({
   };
 
   return (
-    <div className="rounded-xl border border-[#E7E5DF] bg-white p-4">
-      <div className="text-sm font-bold text-[#172536]">{label}</div>
-      <div className="mt-2 space-y-2">
+    <div className="kr-paper p-5">
+      <div className="text-sm font-semibold text-[#10292d]">{label}</div>
+      <div className="mt-2.5 space-y-2">
         {items.map((item, idx) => (
           <div key={idx} className="flex items-center gap-2">
             <input
@@ -41,30 +41,30 @@ function EditableList({
                 onChange(copy);
               }}
               aria-label={`${label} item ${idx + 1}`}
-              className="flex-1 rounded-lg border border-[#E7E5DF] px-3 py-1.5 text-sm"
+              className="kr-input flex-1 !min-h-[38px] !py-1.5"
             />
             <button
               type="button"
               onClick={() => onChange(items.filter((_, i) => i !== idx))}
-              className="rounded border border-[#E7E5DF] px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+              className="rounded-full border border-[#e2e0d6] px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
             >
               Remove
             </button>
           </div>
         ))}
       </div>
-      <div className="mt-2.5 flex gap-2">
+      <div className="mt-3 flex gap-2">
         <input
           type="text"
           value={draftItem}
           onChange={(e) => setDraftItem(e.target.value)}
           placeholder={placeholder}
-          className="flex-1 rounded-lg border border-[#E7E5DF] bg-[#F7F6F2] px-3 py-1.5 text-sm"
+          className="kr-input flex-1 !min-h-[38px] !bg-[#faf9f6] !py-1.5"
         />
         <button
           type="button"
           onClick={addItem}
-          className="rounded-lg border border-[#416B8A] px-3 py-1.5 text-xs font-semibold text-[#416B8A] hover:bg-[#416B8A]/10"
+          className="kr-btn kr-btn-ghost !min-h-[38px] !px-3.5 text-xs"
         >
           Add Item
         </button>
@@ -205,9 +205,7 @@ export function GuideEditPage() {
         title="Guide Editor"
         breadcrumbs={[{ label: "Master", to: "/master" }, { label: "Edit Guide" }]}
       >
-        <div className="rounded-xl border border-[#E7E5DF] bg-white p-6 text-sm text-[#777B80]">
-          Loading guide editor...
-        </div>
+        <div className="kr-paper p-6 text-sm text-[#66726f]">Loading guide editor...</div>
       </AppShell>
     );
   }
@@ -218,7 +216,10 @@ export function GuideEditPage() {
         title="Guide Editor"
         breadcrumbs={[{ label: "Master", to: "/master" }, { label: "Edit Guide" }]}
       >
-        <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900">
+        <div
+          role="alert"
+          className="rounded-2xl border border-red-300 bg-red-50 p-4 text-sm text-red-900"
+        >
           {error || "Guide not found."}
         </div>
       </AppShell>
@@ -238,9 +239,9 @@ export function GuideEditPage() {
       ]}
     >
       {(guide.status === "approved" || guide.approved_revision_number !== null) && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-          <strong>Revision Protection Active:</strong> Saving changes creates Revision{" "}
-          {guide.current_revision_number + 1} (linked to parent Revision{" "}
+        <div className="rounded-2xl border border-[#8c7b33]/40 bg-[#fcfaf2] p-4 text-sm text-[#10292d]">
+          <strong className="text-[#8c7b33]">Revision Protection Active:</strong> Saving changes
+          creates Revision {guide.current_revision_number + 1} (linked to parent Revision{" "}
           {guide.current_revision_number}) in <strong>pending_review</strong> status. Approved
           Revision {guide.approved_revision_number} remains untouched and available to apprentices
           until this new revision is approved.
@@ -248,22 +249,25 @@ export function GuideEditPage() {
       )}
 
       {error && (
-        <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900">
+        <div
+          role="alert"
+          className="rounded-2xl border border-red-300 bg-red-50 p-4 text-sm text-red-900"
+        >
           {error}
         </div>
       )}
 
       <form onSubmit={handleSaveDraft} className="space-y-5">
-        <div className="grid gap-4 rounded-xl border border-[#E7E5DF] bg-white p-6 shadow-sm sm:grid-cols-2">
-          <div className="sm:col-span-2 flex items-center gap-2">
+        <div className="kr-paper grid gap-4 p-6 sm:grid-cols-2">
+          <div className="flex items-center gap-2 sm:col-span-2">
             <GuideStatusBadge status={guide.status} />
-            <span className="text-xs text-[#777B80]">
+            <span className="font-mono text-xs text-[#66726f]">
               Current Revision: #{guide.current_revision_number}
             </span>
           </div>
 
           <div className="sm:col-span-2">
-            <label htmlFor="edit-title" className="block text-xs font-semibold text-[#172536]">
+            <label htmlFor="edit-title" className="block text-xs font-medium text-[#10292d]">
               Guide Title *
             </label>
             <input
@@ -272,12 +276,12 @@ export function GuideEditPage() {
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#E7E5DF] px-3 py-2 text-sm"
+              className="kr-input mt-1.5"
             />
           </div>
 
           <div>
-            <label htmlFor="edit-equip" className="block text-xs font-semibold text-[#172536]">
+            <label htmlFor="edit-equip" className="block text-xs font-medium text-[#10292d]">
               {terminology.equipmentLabel}
             </label>
             <input
@@ -285,25 +289,25 @@ export function GuideEditPage() {
               type="text"
               value={equipmentDetails}
               onChange={(e) => setEquipmentDetails(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#E7E5DF] px-3 py-2 text-sm"
+              className="kr-input mt-1.5"
             />
           </div>
 
           <div>
-            <label htmlFor="edit-loc" className="block text-xs font-semibold text-[#172536]">
-              {terminology.isElectrician ? "Circuit or Equipment Location" : "Problem Location"}
+            <label htmlFor="edit-loc" className="block text-xs font-medium text-[#10292d]">
+              {terminology.locationLabel}
             </label>
             <input
               id="edit-loc"
               type="text"
               value={circuitOrLocation}
               onChange={(e) => setCircuitOrLocation(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#E7E5DF] px-3 py-2 text-sm"
+              className="kr-input mt-1.5"
             />
           </div>
 
           <div className="sm:col-span-2">
-            <label htmlFor="edit-cond" className="block text-xs font-semibold text-[#172536]">
+            <label htmlFor="edit-cond" className="block text-xs font-medium text-[#10292d]">
               {terminology.conditionsLabel}
             </label>
             <input
@@ -311,12 +315,12 @@ export function GuideEditPage() {
               type="text"
               value={conditions}
               onChange={(e) => setConditions(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#E7E5DF] px-3 py-2 text-sm"
+              className="kr-input mt-1.5"
             />
           </div>
 
           <div className="sm:col-span-2">
-            <label htmlFor="edit-summary" className="block text-xs font-semibold text-[#172536]">
+            <label htmlFor="edit-summary" className="block text-xs font-medium text-[#10292d]">
               Summary
             </label>
             <textarea
@@ -324,12 +328,12 @@ export function GuideEditPage() {
               rows={2}
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#E7E5DF] px-3 py-2 text-sm"
+              className="kr-input mt-1.5"
             />
           </div>
 
           <div className="sm:col-span-2">
-            <label htmlFor="edit-problem" className="block text-xs font-semibold text-[#172536]">
+            <label htmlFor="edit-problem" className="block text-xs font-medium text-[#10292d]">
               {terminology.problemLabel}
             </label>
             <textarea
@@ -337,7 +341,7 @@ export function GuideEditPage() {
               rows={2}
               value={problemDescription}
               onChange={(e) => setProblemDescription(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#E7E5DF] px-3 py-2 text-sm"
+              className="kr-input mt-1.5"
             />
           </div>
         </div>
@@ -389,9 +393,9 @@ export function GuideEditPage() {
           />
         </div>
 
-        <section className="rounded-xl border border-[#E7E5DF] bg-white p-6 shadow-sm">
+        <section className="kr-paper p-6">
           <div className="flex items-center justify-between">
-            <h2 className="font-heading text-base font-bold text-[#172536]">
+            <h2 className="text-base font-semibold tracking-tight text-[#10292d]">
               Procedure Steps
             </h2>
             <button
@@ -402,20 +406,22 @@ export function GuideEditPage() {
                   { step_number: steps.length + 1, instruction: "", check_point: "" },
                 ])
               }
-              className="rounded-lg border border-[#416B8A] px-3 py-1.5 text-xs font-semibold text-[#416B8A]"
+              className="kr-btn kr-btn-ghost !min-h-[34px] !px-3.5 text-xs"
             >
               Add Step
             </button>
           </div>
           <div className="mt-3 space-y-3">
             {steps.map((step, idx) => (
-              <div key={idx} className="rounded-lg border border-[#E7E5DF] bg-[#F7F6F2] p-3.5">
+              <div key={idx} className="kr-paper-soft p-4">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#416B8A]">Step {idx + 1}</span>
+                  <span className="font-mono text-xs font-semibold text-[#8c7b33]">
+                    Step {idx + 1}
+                  </span>
                   <button
                     type="button"
                     onClick={() => setSteps(steps.filter((_, i) => i !== idx))}
-                    className="text-xs font-semibold text-red-700 hover:underline"
+                    className="text-xs font-medium text-red-700 hover:underline"
                   >
                     Remove Step
                   </button>
@@ -429,7 +435,7 @@ export function GuideEditPage() {
                     setSteps(copy);
                   }}
                   placeholder="Instruction..."
-                  className="mt-2 w-full rounded border border-[#E7E5DF] bg-white px-3 py-1.5 text-sm"
+                  className="kr-input mt-2"
                 />
                 <input
                   type="text"
@@ -440,16 +446,16 @@ export function GuideEditPage() {
                     setSteps(copy);
                   }}
                   placeholder="Check point / verification note..."
-                  className="mt-2 w-full rounded border border-[#E7E5DF] bg-white px-3 py-1.5 text-xs"
+                  className="kr-input mt-2 !text-xs"
                 />
               </div>
             ))}
           </div>
         </section>
 
-        <div className="grid gap-4 rounded-xl border border-[#E7E5DF] bg-white p-6 shadow-sm sm:grid-cols-2">
+        <div className="kr-paper grid gap-4 p-6 sm:grid-cols-2">
           <div>
-            <label htmlFor="edit-verif" className="block text-xs font-semibold text-[#172536]">
+            <label htmlFor="edit-verif" className="block text-xs font-medium text-[#10292d]">
               {terminology.verificationLabel}
             </label>
             <input
@@ -457,11 +463,11 @@ export function GuideEditPage() {
               type="text"
               value={verificationNotes}
               onChange={(e) => setVerificationNotes(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#E7E5DF] px-3 py-2 text-sm"
+              className="kr-input mt-1.5"
             />
           </div>
           <div>
-            <label htmlFor="edit-change" className="block text-xs font-semibold text-[#172536]">
+            <label htmlFor="edit-change" className="block text-xs font-medium text-[#10292d]">
               Revision Change Summary *
             </label>
             <input
@@ -470,45 +476,40 @@ export function GuideEditPage() {
               required
               value={changeSummary}
               onChange={(e) => setChangeSummary(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#E7E5DF] px-3 py-2 text-sm"
+              className="kr-input mt-1.5"
             />
           </div>
 
-          <div className="sm:col-span-2 flex flex-wrap gap-3 pt-2">
-            <button
-              type="submit"
-              disabled={saving}
-              className="rounded-lg bg-[#172536] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#172536]/90 disabled:opacity-50"
-            >
+          <div className="flex flex-wrap gap-3 pt-2 sm:col-span-2">
+            <button type="submit" disabled={saving} className="kr-btn kr-btn-dark">
               {saving ? "Saving Revision..." : "Save Draft Revision"}
             </button>
-            <Link
-              to={`/master/guide/${guide.id}`}
-              className="rounded-lg border border-[#E7E5DF] bg-[#F7F6F2] px-4 py-2.5 text-sm font-semibold text-[#172536]"
-            >
+            <Link to={`/master/guide/${guide.id}`} className="kr-btn kr-btn-ghost">
               Cancel
             </Link>
           </div>
         </div>
       </form>
 
-      <section className="rounded-xl border border-[#E7E5DF] bg-white p-6 shadow-sm">
-        <h2 className="font-heading text-base font-bold text-[#172536]">
+      <section className="kr-paper p-6">
+        <h2 className="text-base font-semibold tracking-tight text-[#10292d]">
           Revision History ({revisions.length})
         </h2>
         <ul className="mt-3 space-y-2 text-xs">
           {revisions.map((rev) => (
             <li
               key={rev.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E7E5DF] bg-[#F7F6F2] px-3 py-2"
+              className="kr-paper-soft flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5"
             >
               <span>
                 <strong>Rev {rev.revision_number}</strong>
                 {rev.parent_revision_number ? ` (from Rev ${rev.parent_revision_number})` : ""} —{" "}
                 {rev.change_summary}
               </span>
-              <span className="text-[#777B80]">
-                {rev.is_published_snapshot ? "Published Approved Snapshot" : rev.approval_status_at_revision}
+              <span className="text-[#66726f]">
+                {rev.is_published_snapshot
+                  ? "Published Approved Snapshot"
+                  : rev.approval_status_at_revision}
               </span>
             </li>
           ))}

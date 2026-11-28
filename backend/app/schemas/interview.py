@@ -9,13 +9,14 @@ from app.schemas.common import ApiSchema
 
 SessionStatus = Literal["in_progress", "paused", "completed", "archived"]
 CaptureMode = Literal["voice_local", "text_fallback"]
-QAStatusTag = Literal["answered", "skipped", "unknown"]
+QAStatusTag = Literal["answered", "skipped", "unknown", "not_applicable"]
 
 
 class InterviewSessionCreate(ApiSchema):
     """Payload to start a new structured interview session."""
 
-    worker_id: int = Field(ge=1)
+    worker_id: Optional[int] = Field(default=None, ge=1)
+    master_name: str = Field(default="", max_length=120)
     trade_id: Optional[int] = Field(default=None, ge=1)
     language_code: Optional[str] = Field(default=None, min_length=2, max_length=16)
     topic: str = Field(min_length=3, max_length=200)
@@ -81,6 +82,46 @@ class AdaptiveQuestionRead(ApiSchema):
     label: str
     question_text: str
     reason: str
+    question_id: Optional[str] = None
+    category: Optional[str] = None
+    importance_level: Optional[str] = None
+    safety_classification: Optional[str] = None
+    question_intent: Optional[str] = None
+    expected_information: Optional[str] = None
+
+
+class CompletenessDimensionRead(ApiSchema):
+    """Status of one of the 12 standardized trade completeness dimensions."""
+
+    key: str
+    label: str
+    status: Literal[
+        "provided",
+        "not_provided",
+        "uncertain",
+        "conflicting",
+        "requires_expert_verification",
+    ]
+    summary: str = ""
+    expert_verification_required: bool = False
+
+
+class CompletenessAssessmentRead(ApiSchema):
+    """Structured completeness evaluation distinguishing coverage from correctness."""
+
+    dimensions: List[CompletenessDimensionRead] = Field(default_factory=list)
+    provided_count: int = 0
+    not_provided_count: int = 0
+    uncertain_count: int = 0
+    conflicting_count: int = 0
+    expert_verification_count: int = 0
+    critical_gaps: List[str] = Field(default_factory=list)
+    technical_correctness_verified: bool = False
+    completeness_note: str = (
+        "Completeness tracks captured documentation coverage only, not technical correctness or code compliance."
+    )
+    bank_total_questions: int = 0
+    bank_asked_count: int = 0
 
 
 class UnclearFactRead(ApiSchema):
@@ -121,6 +162,8 @@ class AdaptiveInterviewStateRead(ApiSchema):
     questions_awaiting: List[AdaptiveQuestionRead] = Field(default_factory=list)
     unknown_fields: List[str] = Field(default_factory=list)
     skipped_fields: List[str] = Field(default_factory=list)
+    not_applicable_fields: List[str] = Field(default_factory=list)
+    asked_bank_question_ids: List[str] = Field(default_factory=list)
     confidence_scores: Dict[str, float] = Field(default_factory=dict)
     original_statements: List[Dict[str, Any]] = Field(default_factory=list)
     correction_history: List[Dict[str, Any]] = Field(default_factory=list)
@@ -129,6 +172,11 @@ class AdaptiveInterviewStateRead(ApiSchema):
     interview_sufficient: bool = False
     completion_percent: int = 0
     safety_alert: SafetyAlertRead
+    completeness_assessment: Optional[CompletenessAssessmentRead] = None
+    safety_disclaimer: str = (
+        "Safety Notice: This adaptive question bank supports workshop documentation only and "
+        "does not replace formal trade training, statutory codes, manufacturer manuals, or qualified supervision."
+    )
 
 
 class InterviewSessionRead(ApiSchema):
@@ -136,7 +184,10 @@ class InterviewSessionRead(ApiSchema):
 
     id: int
     worker_id: int
+    master_name: str = ""
     trade_id: int
+    trade_slug: Optional[str] = None
+    trade_name: Optional[str] = None
     language_code: str
     topic: str
     equipment_or_vehicle: str

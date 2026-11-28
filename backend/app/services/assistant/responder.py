@@ -48,6 +48,7 @@ class GroundedSourceAttribution:
     safety_warnings: List[str]
     verification_notes: str
     missing_details: List[str]
+    trade_metadata: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -63,6 +64,7 @@ class GroundedAssistantResponse:
     critical_hazards: List[str]
     language_note: str
     missing_details: List[str]
+    trade_safety_warning: str = ""
     retrieved_guide_ids: List[int] = field(default_factory=list)
     retrieved_revision_ids: List[int] = field(default_factory=list)
     sources: List[GroundedSourceAttribution] = field(default_factory=list)
@@ -119,6 +121,21 @@ def _build_refusal_message(trade: Optional[TradeCategory]) -> str:
             f"{BASELINE_REFUSAL} Ask a master motorcycle mechanic before attempting repairs "
             "or assuming unverified tolerances."
         )
+    if slug == "carpentry":
+        return (
+            f"{BASELINE_REFUSAL} Consult an experienced carpenter before cutting timber, altering structural joinery, "
+            "or operating power saws and routers."
+        )
+    if slug == "plumbing":
+        return (
+            f"{BASELINE_REFUSAL} Consult an experienced plumber before opening pressurized hot-water joints, "
+            "concealed pipes, or confined drains."
+        )
+    if slug == "welding":
+        return (
+            f"{BASELINE_REFUSAL} Consult a certified welder/fabricator before striking an arc on load-bearing structures, "
+            "galvanized sections, or pressure/fuel vessels."
+        )
     return BASELINE_REFUSAL
 
 
@@ -147,8 +164,9 @@ def build_assistant_response(
     if not hits:
         refusal_msg = _build_refusal_message(trade)
         summary = f"Refusal: {refusal_msg}"
-        if safety.warning_message:
-            summary = f"{safety.warning_message} Refusal: {refusal_msg}"
+        safety_prefix = " ".join(p for p in (safety.warning_message, safety.trade_safety_warning) if p)
+        if safety_prefix:
+            summary = f"{safety_prefix} Refusal: {refusal_msg}"
         return GroundedAssistantResponse(
             grounded=False,
             is_refusal=True,
@@ -156,6 +174,7 @@ def build_assistant_response(
             refusal_message=refusal_msg,
             direct_answer=refusal_msg,
             electrical_safety_warning=safety.warning_message,
+            trade_safety_warning=safety.trade_safety_warning,
             critical_hazards=list(safety.critical_hazards),
             language_note=language_note,
             missing_details=[],
@@ -180,7 +199,7 @@ def build_assistant_response(
         trade_name = guide.trade.name if guide.trade else (trade.name if trade else "Skilled Trade")
         reviewer_name = rev.reviewer_name_snapshot or "Approved Reviewer"
 
-        # Enforce mandatory electrical warnings without allowing formatting to suppress them
+        # Enforce mandatory trade safety warnings without allowing formatting to suppress them
         safety_warnings = list(hit.safety_warnings)
         if (guide.trade and guide.trade.slug == "electrical-work") or safety.is_electrical_context:
             safety_policy = (
@@ -189,6 +208,8 @@ def build_assistant_response(
             )
             if safety_policy not in safety_warnings:
                 safety_warnings.insert(0, safety_policy)
+        elif safety.trade_safety_warning and safety.trade_safety_warning not in safety_warnings:
+            safety_warnings.insert(0, safety.trade_safety_warning)
 
         steps_out = list(hit.steps)
         if safety.blocks_live_procedure:
@@ -227,6 +248,7 @@ def build_assistant_response(
                 safety_warnings=safety_warnings,
                 verification_notes=rev.verification_notes,
                 missing_details=missing_for_source,
+                trade_metadata=dict(hit.trade_metadata),
             )
         )
 
@@ -256,8 +278,9 @@ def build_assistant_response(
 
     direct_answer = " ".join(direct_parts)
     summary = direct_answer
-    if safety.warning_message:
-        summary = f"{safety.warning_message} {direct_answer}"
+    safety_prefix = " ".join(p for p in (safety.warning_message, safety.trade_safety_warning) if p)
+    if safety_prefix:
+        summary = f"{safety_prefix} {direct_answer}"
 
     return GroundedAssistantResponse(
         grounded=True,
@@ -266,6 +289,7 @@ def build_assistant_response(
         refusal_message="",
         direct_answer=direct_answer,
         electrical_safety_warning=safety.warning_message,
+        trade_safety_warning=safety.trade_safety_warning,
         critical_hazards=list(safety.critical_hazards),
         language_note=language_note,
         missing_details=all_missing,

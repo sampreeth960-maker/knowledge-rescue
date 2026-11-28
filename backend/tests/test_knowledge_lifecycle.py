@@ -2,6 +2,8 @@
 
 from fastapi.testclient import TestClient
 
+from tests.conftest import auth_login
+
 
 def _create_master_and_trade(client: TestClient) -> tuple[int, int]:
     trade = client.get("/api/trades/motorcycle-mechanics").json()
@@ -165,6 +167,7 @@ def test_electrician_requires_qualified_review_and_refusal_when_unmatched(
     client: TestClient,
 ) -> None:
     elec_trade = client.get("/api/trades/electrical-work").json()
+    auth_login(client, "reviewer_elec", "KR-ELEC-2026")
     elec_worker = client.post(
         "/api/workers",
         json={
@@ -176,6 +179,7 @@ def test_electrician_requires_qualified_review_and_refusal_when_unmatched(
             "is_demo": False,
         },
     ).json()
+    auth_login(client, "master_moto", "KR-MOTO-2026")
 
     guide = client.post(
         "/api/guides",
@@ -205,6 +209,7 @@ def test_electrician_requires_qualified_review_and_refusal_when_unmatched(
     )
     assert unqualified.status_code == 403
 
+    auth_login(client, "reviewer_elec", "KR-ELEC-2026")
     qualified = client.post(
         f"/api/guides/{guide['id']}/status",
         json={
@@ -229,4 +234,169 @@ def test_electrician_requires_qualified_review_and_refusal_when_unmatched(
     assert unmatched_query.json()["matched_guide_id"] is None
     assert "Refusal" in unmatched_query.json()["response_summary"]
     assert "energized circuits" in unmatched_query.json()["response_summary"]
+
+
+def test_guide_detail_draft_pending_approved_and_missing_404(client: TestClient) -> None:
+    """Verify Guide detail works across draft, pending_review, approved states and returns 404 for nonexistent IDs."""
+    moto = client.get("/api/trades/motorcycle-mechanics").json()
+    workers = client.get("/api/workers").json()
+    master_id = next(w["id"] for w in workers if "apprentice" not in w["role"])
+
+    draft = client.post(
+        "/api/guides",
+        json={
+            "title": "Tappet Noise Clearance Verification",
+            "summary": "Cold engine valve clearance check.",
+            "equipment_details": "125cc Commuter",
+            "trade_id": moto["id"],
+            "author_worker_id": master_id,
+            "origin_type": "verified_capture",
+        },
+    )
+    assert draft.status_code == 201
+    gid = draft.json()["id"]
+
+    # Draft
+    r_draft = client.get(f"/api/guides/{gid}")
+    assert r_draft.status_code == 200
+    assert r_draft.json()["status"] == "draft"
+    assert len(client.get(f"/api/guides/{gid}/revisions").json()) == 1
+
+    # Pending review
+    client.post(f"/api/guides/{gid}/status", json={"target_status": "pending_review", "actor_worker_id": master_id})
+    r_pending = client.get(f"/api/guides/{gid}")
+    assert r_pending.status_code == 200
+    assert r_pending.json()["status"] == "pending_review"
+
+    # Approved
+    client.post(
+        f"/api/guides/{gid}/status",
+        json={
+            "target_status": "approved",
+            "actor_worker_id": master_id,
+            "checklist_confirmed": True,
+            "checklist": {
+                "problem_accurate": True,
+                "vehicle_info_correct": True,
+                "observations_recorded": True,
+                "causes_separated": True,
+                "procedure_reviewed": True,
+                "safety_present": True,
+                "verification_documented": True,
+            },
+        },
+    )
+    r_approved = client.get(f"/api/guides/{gid}")
+    assert r_approved.status_code == 200
+    assert r_approved.json()["status"] == "approved"
+    assert r_approved.json()["approved_revision_number"] == 1
+
+    # Nonexistent IDs -> clean 404, never 500
+    missing_master = client.get("/api/guides/999999")
+    assert missing_master.status_code == 404
+    assert missing_master.json()["error"]["code"] == "not_found"
+
+    missing_appr = client.get("/api/apprentice/guides/999999")
+    assert missing_appr.status_code == 404
+    assert missing_appr.json()["error"]["code"] == "not_found"
+
+
+def test_approval_mandatory_vs_optional_checklist_and_error_preserves_status(
+    client: TestClient,
+) -> None:
+    """Verify mandatory vs optional checklist items, error status preservation, and explicit Return to Draft."""
+    moto_trade = client.get("/api/trades/motorcycle-mechanics").json()
+    workers = client.get("/api/workers").json()
+    master_id = next(w["id"] for w in workers if "apprentice" not in w["role"])
+
+    created = client.post(
+        "/api/guides",
+        json={
+            "trade_id": moto_trade["id"],
+            "language_code": "en",
+            "title": "Cold-start misfire guide",
+            "summary": "Diagnostic checklist for cold-start misfire.",
+            "equipment_details": "125cc commuter bike",
+            "problem_description": "Engine misfires on cold start.",
+            "safety_warnings": ["Turn off fuel tap before opening lines."],
+            "steps": [{"step_number": 1, "title": "Inspect spark plug", "instruction": "Check gap."}],
+            "author_worker_id": master_id,
+            "origin_type": "verified_capture",
+            "is_demo": False,
+        },
+    ).json()
+    gid = created["id"]
+
+    # Transition Draft -> Pending Review
+    r_pending = client.post(
+        f"/api/guides/{gid}/status",
+        json={"target_status": "pending_review", "actor_worker_id": master_id},
+    )
+    assert r_pending.status_code == 200
+    assert r_pending.json()["status"] == "pending_review"
+
+    # Failed approval (missing mandatory safety_present) -> 422, status remains pending_review (NOT draft)
+    r_bad = client.post(
+        f"/api/guides/{gid}/status",
+        json={
+            "target_status": "approved",
+            "actor_worker_id": master_id,
+            "checklist_confirmed": False,
+            "checklist": {
+                "problem_accurate": True,
+                "vehicle_info_correct": True,
+                "observations_recorded": True,
+                "causes_separated": True,
+                "procedure_reviewed": True,
+                "safety_present": False,
+                "verification_documented": False,
+            },
+        },
+    )
+    assert r_bad.status_code == 422
+    after_fail = client.get(f"/api/guides/{gid}").json()
+    assert after_fail["status"] == "pending_review"
+    assert len(client.get(f"/api/guides/{gid}/revisions").json()) == 1
+
+    # Explicit Return to Draft works when requested, then back to pending_review
+    r_draft = client.post(
+        f"/api/guides/{gid}/status",
+        json={"target_status": "draft", "actor_worker_id": master_id, "notes": "Needs extra detail"},
+    )
+    assert r_draft.status_code == 200
+    assert r_draft.json()["status"] == "draft"
+    client.post(
+        f"/api/guides/{gid}/status",
+        json={"target_status": "pending_review", "actor_worker_id": master_id},
+    )
+
+    # All 6 mandatory items checked with optional verification_documented=False -> 200 Approved
+    r_ok = client.post(
+        f"/api/guides/{gid}/status",
+        json={
+            "target_status": "approved",
+            "checklist_confirmed": True,
+            "notes": "Verified core safety and repair steps.",
+            "checklist": {
+                "problem_accurate": True,
+                "vehicle_info_correct": True,
+                "observations_recorded": True,
+                "causes_separated": True,
+                "procedure_reviewed": True,
+                "safety_present": True,
+                "verification_documented": False,
+            },
+        },
+    )
+    assert r_ok.status_code == 200
+    approved = r_ok.json()
+    assert approved["status"] == "approved"
+    assert approved["approved_by_worker_id"] == master_id
+    assert approved["approved_at"] is not None
+    assert approved["approved_revision_number"] == 1
+    assert len(client.get(f"/api/guides/{gid}/revisions").json()) == 1
+
+    # Approved guide becomes visible to Apprentice View
+    appr_guides = client.get(f"/api/apprentice/guides?trade_id={moto_trade['id']}").json()
+    assert any(g["id"] == gid for g in appr_guides)
 

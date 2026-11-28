@@ -9,6 +9,7 @@ from app.db.init_db import init_database
 from app.db.session import DatabaseManager, reset_db_manager
 from app.main import create_app
 from app.models.worker import WorkerProfile
+from tests.conftest import auth_login
 
 
 def test_database_initialization_creates_expected_tables(make_test_settings) -> None:
@@ -69,6 +70,7 @@ def test_database_persists_records_across_app_restarts(make_test_settings) -> No
     reset_db_manager()
     app_one = create_app(settings)
     with TestClient(app_one) as client_one:
+        auth_login(client_one, "master_moto", settings.demo_master_pin)
         trades = client_one.get("/api/trades").json()
         moto_id = next(t["id"] for t in trades if t["slug"] == "motorcycle-mechanics")
 
@@ -91,6 +93,7 @@ def test_database_persists_records_across_app_restarts(make_test_settings) -> No
     reset_db_manager()
     app_two = create_app(settings)
     with TestClient(app_two) as client_two:
+        auth_login(client_two, "master_moto", settings.demo_master_pin)
         get_resp = client_two.get(f"/api/workers/{created_id}")
         assert get_resp.status_code == 200
         assert get_resp.json()["full_name"] == "Vikram Pawar"

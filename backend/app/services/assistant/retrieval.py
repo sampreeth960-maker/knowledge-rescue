@@ -3,7 +3,7 @@
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Sequence, Set
+from typing import Any, Dict, List, Optional, Sequence, Set
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -193,6 +193,82 @@ _SYNONYM_MAP: Dict[str, str] = {
     "odor": "smell",
     "shocks": "shock",
     "shocking": "shock",
+    # Spelling & technical synonyms (Carpentry)
+    "woods": "wood",
+    "wooden": "wood",
+    "timber": "wood",
+    "ply": "plywood",
+    "hinges": "hinge",
+    "hinged": "hinge",
+    "mortice": "mortise",
+    "joinery": "joint",
+    "joints": "joint",
+    "warped": "warp",
+    "warping": "warp",
+    "swollen": "swell",
+    "swelling": "swell",
+    "shutters": "shutter",
+    "doors": "door",
+    "cabinets": "cabinet",
+    "sanding": "sand",
+    "sandpaper": "sand",
+    "varnish": "polish",
+    "termites": "termite",
+    "borers": "termite",
+    "blades": "blade",
+    "routers": "router",
+    "planers": "planer",
+    "chisels": "chisel",
+    # Spelling & technical synonyms (Plumbing)
+    "pipes": "pipe",
+    "piping": "pipe",
+    "valves": "valve",
+    "cocks": "valve",
+    "tap": "valve",
+    "taps": "valve",
+    "faucet": "valve",
+    "blocked": "blockage",
+    "clog": "blockage",
+    "clogged": "blockage",
+    "choked": "blockage",
+    "drains": "drain",
+    "drainage": "drain",
+    "traps": "trap",
+    "ptrap": "trap",
+    "seeping": "seepage",
+    "seep": "seepage",
+    "washers": "washer",
+    "gaskets": "washer",
+    "sealant": "solvent",
+    "threads": "thread",
+    "manholes": "manhole",
+    # Spelling & technical synonyms (Welding & Fabrication)
+    "welds": "weld",
+    "welding": "weld",
+    "welded": "weld",
+    "welder": "weld",
+    "porosity": "porosity",
+    "pinholes": "porosity",
+    "pinhole": "porosity",
+    "slag": "slag",
+    "deslagging": "slag",
+    "electrodes": "electrode",
+    "rods": "electrode",
+    "fillers": "filler",
+    "bevel": "bevel",
+    "beveling": "bevel",
+    "fillets": "fillet",
+    "gussets": "gusset",
+    "brackets": "bracket",
+    "grinding": "grind",
+    "grinder": "grind",
+    "cracks": "crack",
+    "cracked": "crack",
+    "cracking": "crack",
+    "spatter": "spatter",
+    "undercut": "undercut",
+    "galvanised": "galvanized",
+    "zinc": "galvanized",
 }
 
 # Curated technical vocabulary bridge from Indian scripts to canonical domain concepts.
@@ -216,6 +292,11 @@ _CROSS_SCRIPT_CONCEPT_HINTS: Dict[str, tuple[str, ...]] = {
     "ఓవర్": ("overheat",),
     "మంట": ("spark", "burning"),
     "కాలిపోయిన": ("burning",),
+    "తలుపు": ("door",),
+    "కలప": ("wood",),
+    "పైపు": ("pipe",),
+    "లీకేజీ": ("leak",),
+    "వెల్డింగ్": ("weld",),
     # Hindi
     "क्लच": ("clutch",),
     "ब्रेक": ("brake",),
@@ -234,6 +315,11 @@ _CROSS_SCRIPT_CONCEPT_HINTS: Dict[str, tuple[str, ...]] = {
     "वायरिंग": ("wiring",),
     "चिंगारी": ("spark",),
     "जलने": ("burning",),
+    "लकड़ी": ("wood",),
+    "दरवाज़ा": ("door",),
+    "पाइप": ("pipe",),
+    "रिसाव": ("leak",),
+    "वेल्डिंग": ("weld",),
     # Tamil
     "கிளட்ச்": ("clutch",),
     "பிரேக்": ("brake",),
@@ -274,6 +360,16 @@ def _parse_json_steps(raw: str) -> List[dict]:
     except json.JSONDecodeError:
         pass
     return []
+
+
+def _parse_json_dict(raw: str) -> Dict[str, Any]:
+    try:
+        parsed = json.loads(raw or "{}")
+        if isinstance(parsed, dict):
+            return parsed
+    except json.JSONDecodeError:
+        pass
+    return {}
 
 
 def normalize_tokens(text: str) -> tuple[Set[str], Set[str], bool]:
@@ -322,6 +418,7 @@ class RetrievedGuideHit:
     safety_warnings: List[str] = field(default_factory=list)
     steps: List[dict] = field(default_factory=list)
     missing_fields: List[str] = field(default_factory=list)
+    trade_metadata: Dict[str, Any] = field(default_factory=dict)
     used_cross_script_hints: bool = False
 
 
@@ -381,6 +478,8 @@ def retrieve_approved_guides(
         safety = _parse_json_list(rev.safety_warnings_json)
         steps = _parse_json_steps(rev.steps_json)
         missing_fields = _parse_json_list(rev.missing_fields_json)
+        trade_metadata = _parse_json_dict(getattr(rev, "trade_metadata_json", "{}"))
+        trade_meta_text = " ".join(str(v) for v in trade_metadata.values())
 
         transcript_text = ""
         if guide.source_session and guide.source_session.transcript:
@@ -389,7 +488,7 @@ def retrieve_approved_guides(
         field_buckets: Sequence[tuple[str, str, float]] = (
             (
                 "title_equipment",
-                f"{rev.title} {rev.summary} {rev.equipment_details} {rev.circuit_or_location}",
+                f"{rev.title} {rev.summary} {rev.equipment_details} {rev.circuit_or_location} {trade_meta_text}",
                 3.0,
             ),
             (
@@ -457,6 +556,7 @@ def retrieve_approved_guides(
                     safety_warnings=safety,
                     steps=steps,
                     missing_fields=missing_fields,
+                    trade_metadata=trade_metadata,
                     used_cross_script_hints=used_hints,
                 )
             )

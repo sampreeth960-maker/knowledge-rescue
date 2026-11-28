@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from app.db.session import reset_db_manager
 from app.main import create_app
+from tests.conftest import auth_login
 
 
 def _moto_checklist() -> dict[str, bool]:
@@ -63,6 +64,7 @@ def _setup_moto_and_elec_fixtures(client: TestClient) -> dict:
         "/api/workshops",
         json={"name": "Secunderabad Safe Electricals", "city": "Secunderabad", "state": "TG", "trade_id": elec["id"]},
     ).json()
+    auth_login(client, "reviewer_elec", "KR-ELEC-2026")
     elec_expert = client.post(
         "/api/workers",
         json={
@@ -73,6 +75,7 @@ def _setup_moto_and_elec_fixtures(client: TestClient) -> dict:
             "preferred_language_code": "en",
         },
     ).json()
+    auth_login(client, "master_moto", "KR-MOTO-2026")
 
     return {
         "moto": moto,
@@ -98,6 +101,7 @@ def _approve_guide(client: TestClient, guide_id: int, actor_id: int, *, is_elec:
         "checklist": _elec_checklist() if is_elec else _moto_checklist(),
     }
     if is_elec:
+        auth_login(client, "reviewer_elec", "KR-ELEC-2026")
         payload["qualified_electrical_review"] = True
     assert client.post(f"/api/guides/{guide_id}/status", json=payload).status_code == 200
 
@@ -372,6 +376,7 @@ def test_multilingual_matching_honest_fallback_and_restart_persistence(make_test
     settings = make_test_settings(db_name="phase7_persist.db")
     app1 = create_app(settings)
     with TestClient(app1) as c1:
+        auth_login(c1, "master_moto", settings.demo_master_pin)
         fx = _setup_moto_and_elec_fixtures(c1)
         moto_id = fx["moto"]["id"]
         master_id = fx["master_moto"]["id"]
@@ -438,6 +443,7 @@ def test_multilingual_matching_honest_fallback_and_restart_persistence(make_test
     reset_db_manager()
     app2 = create_app(settings)
     with TestClient(app2) as c2:
+        auth_login(c2, "master_moto", settings.demo_master_pin)
         hist = c2.get("/api/apprentice/queries?limit=10").json()
         matched_item = next(h for h in hist if h["id"] == qid)
         assert matched_item["matched_guide_id"] == g_clutch["id"]

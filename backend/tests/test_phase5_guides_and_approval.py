@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from app.db.session import reset_db_manager
 from app.main import create_app
+from tests.conftest import auth_login
 
 
 def _full_moto_checklist() -> dict[str, bool]:
@@ -126,6 +127,7 @@ def test_electrician_guide_generation_and_qualified_review_authorization(
             "years_experience": 1,
         },
     ).json()
+    auth_login(client, "reviewer_elec", "KR-ELEC-2026")
     senior_elec = client.post(
         "/api/workers",
         json={
@@ -192,7 +194,8 @@ def test_electrician_guide_generation_and_qualified_review_authorization(
     )
     assert r_mech.status_code == 403
 
-    # Incomplete checklist rejected with 422
+    # Incomplete checklist rejected with 422 (signed in as qualified Electrician Reviewer)
+    auth_login(client, "reviewer_elec", "KR-ELEC-2026")
     incomplete_checklist = _full_elec_checklist()
     incomplete_checklist["no_live_circuit_instructions"] = False
     r_incomplete = client.post(
@@ -233,6 +236,7 @@ def test_apprentice_access_control_excludes_draft_pending_archived_and_demo_and_
     app1 = create_app(settings)
 
     with TestClient(app1) as c1:
+        auth_login(c1, "master_moto", settings.demo_master_pin)
         moto = c1.get("/api/trades/motorcycle-mechanics").json()
         master = c1.post(
             "/api/workers",
@@ -298,6 +302,7 @@ def test_apprentice_access_control_excludes_draft_pending_archived_and_demo_and_
     reset_db_manager()
     app2 = create_app(settings)
     with TestClient(app2) as c2:
+        auth_login(c2, "master_moto", settings.demo_master_pin)
         revs = c2.get(f"/api/guides/{gid}/revisions").json()
         assert len(revs) == 2
         assert revs[1]["parent_revision_number"] == 1

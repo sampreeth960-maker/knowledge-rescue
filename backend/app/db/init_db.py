@@ -1,12 +1,14 @@
 """Database initialization and idempotent reference/demo seeding."""
 
 import json
+import secrets
 from datetime import datetime, timezone
 
 from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
 
-from app.core.config import Settings
+from app.core.auth import hash_pin
+from app.core.config import Settings, get_settings
 from app.db.base import Base
 from app.db.session import DatabaseManager
 from app.models import (  # noqa: F401 - register all ORM models on Base.metadata
@@ -19,6 +21,7 @@ from app.models import (  # noqa: F401 - register all ORM models on Base.metadat
     KnowledgeGuide,
     Language,
     PdfDocument,
+    RevokedToken,
     TradeCategory,
     Transcript,
     WorkerProfile,
@@ -29,25 +32,28 @@ from app.services.storage_service import StorageService
 
 def _seed_languages(db: Session) -> None:
     languages = [
-        ("te", "Telugu", "తెలుగు", "Telugu"),
-        ("en", "English", "English", "Latin"),
-        ("hi", "Hindi", "हिन्दी", "Devanagari"),
-        ("ta", "Tamil", "தமிழ்", "Tamil"),
-        ("kn", "Kannada", "ಕನ್ನಡ", "Kannada"),
-        ("ml", "Malayalam", "മലയാളം", "Malayalam"),
-        ("mr", "Marathi", "मराठी", "Devanagari"),
+        ("te", "Telugu", "తెలుగు", "Telugu", True),
+        ("en", "English", "English", "Latin", True),
+        ("hi", "Hindi", "हिन्दी", "Devanagari", True),
+        ("ta", "Tamil", "தமிழ்", "Tamil", True),
+        ("kn", "Kannada", "ಕನ್ನಡ", "Kannada", True),
+        ("ml", "Malayalam", "മലയാളം", "Malayalam", True),
+        ("mr", "Marathi", "मराठी", "Devanagari", False),
     ]
-    for code, name, native_name, script in languages:
-        if db.get(Language, code) is None:
+    for code, name, native_name, script, is_active in languages:
+        existing = db.get(Language, code)
+        if existing is None:
             db.add(
                 Language(
                     code=code,
                     name=name,
                     native_name=native_name,
                     script=script,
-                    is_active=True,
+                    is_active=is_active,
                 )
             )
+        elif existing.is_active != is_active:
+            existing.is_active = is_active
     db.flush()
 
 
@@ -86,34 +92,46 @@ def _seed_trades(db: Session) -> None:
         (
             "plumbing",
             "Plumbing",
-            "Pipe fitting, leak detection, valve replacement, and drainage troubleshooting.",
-            "planned",
-            False,
+            "Domestic and commercial water supply, drainage lines, pipe joints, valves, leak diagnostics, and pressure testing.",
+            "operational",
+            True,
             [
-                "Describe the leak or pressure issue and pipe material.",
-                "What wrenches, sealants, and isolation steps are needed?",
+                "Which plumbing system and location (bathroom, kitchen, overhead tank, drainage stack) is affected?",
+                "What pipe material and diameter (CPVC, uPVC, PPR, GI, 15mm-110mm) and fittings are involved?",
+                "What leakage, blockage, or pressure symptom is observed, and is it supply or drainage?",
+                "Which tools, isolation valves, and safety checks (hot water, fumes, electrical geyser/pump isolation) apply?",
+                "Walk step-by-step through the inspection and repair procedure.",
+                "How do you pressure-test and maintain the system afterward?",
             ],
         ),
         (
             "carpentry",
             "Carpentry",
-            "Joinery, door/window alignment, hardware fitting, and wood surface finishing.",
-            "planned",
-            False,
+            "Woodworking, joinery, shutter and door alignment, cabinet installation, finishing treatment, and structural repair.",
+            "operational",
+            True,
             [
-                "Describe the joint, frame, or alignment problem.",
-                "Which measuring tools, planes, and safety guards are required?",
+                "What type of carpentry work or defect is being handled, and what wood/sheet material is used?",
+                "What exact dimensions, thicknesses, and joint construction (mortise-tenon, dovetail, butt, concealed hinge) apply?",
+                "What defect or alignment problem did inspection reveal?",
+                "Which saws, planes, chisels, clamps, and power-tool/dust PPE precautions are mandatory?",
+                "Walk step-by-step through the cutting, fitting, repair, and finishing treatment.",
+                "How do you check alignment, squareness, and finish quality?",
             ],
         ),
         (
             "welding",
             "Welding & Fabrication",
-            "Arc/MIG welding preparation, electrode selection, distortion control, and joint inspection.",
-            "planned",
-            False,
+            "Metal fabrication, structural repair, SMAW/MIG/TIG welding procedures, distortion control, and weld defect inspection.",
+            "operational",
+            True,
             [
-                "Specify the base metal thickness, joint type, and electrode/wire.",
-                "List PPE, ventilation, and slag/crack inspection steps.",
+                "What fabrication or repair task, base metal grade, and plate/pipe thickness are involved?",
+                "Which joint type, welding position (1G/2F/3G/4G), process, and electrode or filler rod apply?",
+                "What weld defect, fit-up issue, or contamination was observed during inspection?",
+                "What arc-flash PPE, fire clearance, fume ventilation, and cylinder safety rules are required?",
+                "Walk step-by-step through edge preparation, tack welding, passes, and finishing checks.",
+                "How do you inspect weld integrity, deslagging, and dimensional accuracy?",
             ],
         ),
     ]
@@ -130,11 +148,25 @@ def _seed_trades(db: Session) -> None:
                     default_prompts_json=json.dumps(prompts, ensure_ascii=False),
                 )
             )
+        elif slug in ("plumbing", "carpentry", "welding") and (
+            not existing.is_active or existing.pilot_status == "planned"
+        ):
+            existing.name = name
+            existing.description = description
+            existing.pilot_status = pilot_status
+            existing.is_active = is_active
+            existing.default_prompts_json = json.dumps(prompts, ensure_ascii=False)
     db.flush()
 
 
-def seed_demo_records(db: Session, *, force_if_empty: bool = True) -> None:
+def seed_demo_records(
+    db: Session,
+    *,
+    force_if_empty: bool = True,
+    settings: Settings | None = None,
+) -> None:
     """Seed clearly labeled demonstration data."""
+    cfg = settings or get_settings()
     if force_if_empty and db.scalar(select(Workshop.id).limit(1)) is not None:
         return
 
@@ -159,6 +191,8 @@ def seed_demo_records(db: Session, *, force_if_empty: bool = True) -> None:
     db.flush()
 
     master_mech = WorkerProfile(
+        username="master_moto",
+        pin_hash=hash_pin(cfg.demo_master_pin),
         full_name="Ramesh Kulkarni (Demo Master)",
         role="master_mechanic",
         trade_id=moto_trade.id,
@@ -170,6 +204,8 @@ def seed_demo_records(db: Session, *, force_if_empty: bool = True) -> None:
         is_demo=True,
     )
     apprentice_mech = WorkerProfile(
+        username="apprentice_demo",
+        pin_hash=hash_pin(cfg.demo_apprentice_pin),
         full_name="Suresh Jadhav (Demo Apprentice)",
         role="apprentice_mechanic",
         trade_id=moto_trade.id,
@@ -181,6 +217,8 @@ def seed_demo_records(db: Session, *, force_if_empty: bool = True) -> None:
         is_demo=True,
     )
     master_elec = WorkerProfile(
+        username="reviewer_elec",
+        pin_hash=hash_pin(cfg.demo_reviewer_pin),
         full_name="Mahesh Nair (Demo Electrician)",
         role="experienced_electrician",
         trade_id=elec_trade.id,
@@ -437,6 +475,7 @@ def reset_demo_records(db: Session) -> None:
     db.flush()
 
     seed_demo_records(db, force_if_empty=False)
+    _ensure_demo_auth_credentials(db, get_settings())
 
 
 def _apply_sqlite_migrations(manager: DatabaseManager) -> None:
@@ -450,6 +489,7 @@ def _apply_sqlite_migrations(manager: DatabaseManager) -> None:
             ("initial_problem", "TEXT NOT NULL DEFAULT ''"),
             ("adaptive_state_json", "TEXT NOT NULL DEFAULT '{}'"),
             ("paused_at", "DATETIME"),
+            ("master_name", "VARCHAR(120) NOT NULL DEFAULT ''"),
         ],
         "interview_qa": [
             ("original_answer_text", "TEXT NOT NULL DEFAULT ''"),
@@ -467,6 +507,7 @@ def _apply_sqlite_migrations(manager: DatabaseManager) -> None:
             ("reviewer_name_snapshot", "VARCHAR(120) NOT NULL DEFAULT ''"),
             ("reviewer_role_snapshot", "VARCHAR(64) NOT NULL DEFAULT ''"),
             ("review_checklist_json", "TEXT NOT NULL DEFAULT '{}'"),
+            ("trade_metadata_json", "TEXT NOT NULL DEFAULT '{}'"),
         ],
         "guide_approval_logs": [
             ("reviewer_role_snapshot", "VARCHAR(64) NOT NULL DEFAULT ''"),
@@ -486,6 +527,13 @@ def _apply_sqlite_migrations(manager: DatabaseManager) -> None:
             ("answer_payload_json", "TEXT NOT NULL DEFAULT '{}'"),
             ("is_refusal", "BOOLEAN NOT NULL DEFAULT 0"),
         ],
+        "worker_profiles": [
+            ("username", "VARCHAR(64)"),
+            ("pin_hash", "VARCHAR(256) NOT NULL DEFAULT ''"),
+        ],
+        "knowledge_guides": [
+            ("author_name_override", "VARCHAR(120) NOT NULL DEFAULT ''"),
+        ],
     }
 
     with manager.engine.begin() as conn:
@@ -501,6 +549,90 @@ def _apply_sqlite_migrations(manager: DatabaseManager) -> None:
                     )
 
 
+def _ensure_demo_auth_credentials(db: Session, settings: Settings) -> None:
+    """Backfill hackathon demo login credentials idempotently on existing SQLite files."""
+    demo_map = {
+        "master_mechanic": ("master_moto", settings.demo_master_pin),
+        "apprentice_mechanic": ("apprentice_demo", settings.demo_apprentice_pin),
+        "experienced_electrician": ("reviewer_elec", settings.demo_reviewer_pin),
+    }
+    demo_workers = list(
+        db.scalars(select(WorkerProfile).where(WorkerProfile.is_demo.is_(True))).all()
+    )
+    for w in demo_workers:
+        if w.role in demo_map and not w.pin_hash:
+            uname, pin = demo_map[w.role]
+            if not w.username:
+                w.username = uname
+            w.pin_hash = hash_pin(pin)
+    db.flush()
+
+
+def _isolate_legacy_demo_master_label(db: Session) -> None:
+    """Replace or deactivate any seeded 'Rajesh Sharma' demo worker without deleting records."""
+    demo_workers = list(
+        db.scalars(select(WorkerProfile).where(WorkerProfile.is_demo.is_(True))).all()
+    )
+    for w in demo_workers:
+        if "rajesh sharma" in (w.full_name or "").lower():
+            if w.username == "demo_master":
+                w.full_name = "Workshop Master Session"
+            else:
+                w.is_active = False
+    db.flush()
+
+
+def _ensure_round2_demo_accounts(db: Session, settings: Settings) -> None:
+    """Ensure the two isolated Round 2 evaluation accounts exist when ROUND2_DEMO_ACCESS is enabled.
+
+    Strictly creates only ``is_demo=True`` profiles for Master Mechanic and Apprentice.
+    Never creates an Electrician Reviewer or non-demo worker record.
+    """
+    moto = db.scalar(select(TradeCategory).where(TradeCategory.slug == "motorcycle-mechanics"))
+    if moto is None:
+        return
+
+    specs = [
+        (
+            settings.hackathon_demo_master_username.strip().lower() or "demo_master",
+            "Workshop Master Session",
+            "master_mechanic",
+            18,
+            "Multi-trade master knowledge capture session",
+            settings.hackathon_demo_master_pin,
+        ),
+        (
+            settings.hackathon_demo_apprentice_username.strip().lower() or "demo_apprentice",
+            "Suresh Jadhav (Demo Apprentice)",
+            "apprentice_mechanic",
+            1,
+            "Apprentice workshop study and verified retrieval (Demo)",
+            settings.hackathon_demo_apprentice_pin,
+        ),
+    ]
+    for uname, full_name, role, years_exp, spec, configured_pin in specs:
+        existing = db.scalar(select(WorkerProfile).where(WorkerProfile.username == uname))
+        if existing is None:
+            raw_pin = configured_pin.strip() or f"R2-{secrets.token_urlsafe(12)}"
+            db.add(
+                WorkerProfile(
+                    username=uname,
+                    pin_hash=hash_pin(raw_pin),
+                    full_name=full_name,
+                    role=role,
+                    trade_id=moto.id,
+                    workshop_id=None,
+                    preferred_language_code="en",
+                    years_experience=years_exp,
+                    specialization=spec,
+                    bio="Temporary Round 2 evaluation-only demo profile.",
+                    is_demo=True,
+                    is_active=True,
+                )
+            )
+    db.flush()
+
+
 def init_database(manager: DatabaseManager, settings: Settings) -> None:
     """Create schema tables, apply migrations, ensure storage directories, and seed initial data."""
     StorageService(settings).ensure_directories()
@@ -511,8 +643,12 @@ def init_database(manager: DatabaseManager, settings: Settings) -> None:
     try:
         _seed_languages(session)
         _seed_trades(session)
+        _isolate_legacy_demo_master_label(session)
         if settings.seed_demo_data:
-            seed_demo_records(session, force_if_empty=True)
+            seed_demo_records(session, force_if_empty=True, settings=settings)
+            _ensure_demo_auth_credentials(session, settings)
+        if settings.round2_demo_access and settings.app_env.lower() != "production":
+            _ensure_round2_demo_accounts(session, settings)
         session.commit()
     except Exception:
         session.rollback()

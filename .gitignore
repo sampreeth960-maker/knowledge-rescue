@@ -31,3 +31,16 @@ data/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Private backups and recordings
+backups/
+*.wav
+*.mp3
+*.m4a
+*.webm
+
+# Local generated storage
+storage/
+
+# TypeScript generated build metadata
+*.tsbuildinfo

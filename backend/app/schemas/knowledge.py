@@ -30,6 +30,7 @@ class KnowledgeGuideCreate(ApiSchema):
     conditions: str = Field(default="", max_length=1000)
     trade_id: int = Field(ge=1)
     author_worker_id: int = Field(ge=1)
+    author_name_override: str = Field(default="", max_length=120)
     source_session_id: Optional[int] = Field(default=None, ge=1)
     language_code: str = Field(default="hi", min_length=2, max_length=16)
     origin_type: GuideOriginType = "verified_capture"
@@ -44,6 +45,7 @@ class KnowledgeGuideCreate(ApiSchema):
     missing_fields: List[str] = Field(default_factory=list)
     field_sources: Dict[str, str] = Field(default_factory=dict)
     correction_history: List[Dict[str, Any]] = Field(default_factory=list)
+    trade_metadata: Dict[str, Any] = Field(default_factory=dict)
     verification_notes: str = Field(default="", max_length=1000)
 
 
@@ -68,6 +70,7 @@ class KnowledgeGuideUpdate(ApiSchema):
     tools_required: Optional[List[str]] = None
     safety_warnings: Optional[List[str]] = None
     steps: Optional[List[GuideStep]] = None
+    trade_metadata: Optional[Dict[str, Any]] = None
     verification_notes: Optional[str] = Field(default=None, max_length=1000)
     change_summary: str = Field(default="Updated guide content", min_length=2, max_length=255)
     edited_by_worker_id: Optional[int] = Field(default=None, ge=1)
@@ -108,6 +111,7 @@ class GuideRevisionRead(ApiSchema):
     missing_fields: List[str]
     field_sources: Dict[str, str]
     correction_history: List[Dict[str, Any]]
+    trade_metadata: Dict[str, Any] = Field(default_factory=dict)
     verification_notes: str
     change_summary: str
     edited_by_worker_id: Optional[int]
@@ -244,6 +248,7 @@ class ApprenticeAnswerSourceRead(ApiSchema):
     tools_required: List[str] = Field(default_factory=list)
     steps: List[GuideStep] = Field(default_factory=list)
     safety_warnings: List[str] = Field(default_factory=list)
+    trade_metadata: Dict[str, Any] = Field(default_factory=dict)
     verification_notes: str = ""
     missing_details: List[str] = Field(default_factory=list)
 
@@ -257,6 +262,7 @@ class ApprenticeAssistantAnswerRead(ApiSchema):
     refusal_message: str = ""
     direct_answer: str
     electrical_safety_warning: str = ""
+    trade_safety_warning: str = ""
     critical_hazards: List[str] = Field(default_factory=list)
     language_note: str = ""
     missing_details: List[str] = Field(default_factory=list)

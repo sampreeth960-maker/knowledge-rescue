@@ -1,14 +1,24 @@
-import { FormEvent, useEffect, useState } from "react";
+import { gsap } from "gsap";
+import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { apiClient, ApprenticeQueryRecord, KnowledgeGuide } from "../api/client";
 import { AppShell } from "../components/AppShell";
 import { OriginBadge } from "../components/StatusBadges";
+import { PointerGlowCard, TealLabel } from "../components/TealPrimitives";
 import { useAppContext } from "../context/AppContext";
 import { getTradeTerminology } from "../utils/tradeTerminology";
 
 export function ApprenticeDashboardPage() {
   const navigate = useNavigate();
-  const { trades, activeTrade, selectedTradeSlug, setSelectedTradeSlug } = useAppContext();
+  const {
+    authUser,
+    round2DemoAccess,
+    enterDemoRole,
+    trades,
+    activeTrade,
+    selectedTradeSlug,
+    setSelectedTradeSlug,
+  } = useAppContext();
   const terminology = getTradeTerminology(selectedTradeSlug);
 
   const [question, setQuestion] = useState("");
@@ -16,6 +26,23 @@ export function ApprenticeDashboardPage() {
   const [recentQueries, setRecentQueries] = useState<ApprenticeQueryRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const dashRef = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    const el = dashRef.current;
+    if (!el || typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const ctx = gsap.context(() => {
+      gsap.from(el.querySelectorAll("[data-kr-dash]"), {
+        y: 12,
+        duration: 0.45,
+        stagger: 0.06,
+        ease: "power2.out",
+        clearProps: "transform",
+      });
+    }, el);
+    return () => ctx.revert();
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -53,135 +80,168 @@ export function ApprenticeDashboardPage() {
   return (
     <AppShell
       title="Apprentice Learning Home"
+      eyebrow="Approved Learning Companion"
       subtitle="Access exclusively approved workshop knowledge guides and verified troubleshooting guidance."
       breadcrumbs={[{ label: "Overview", to: "/" }, { label: "Apprentice Dashboard" }]}
     >
+      <div ref={dashRef} className="space-y-6">
       <div
         role="note"
-        className={`rounded-xl border p-4 text-sm ${
-          terminology.isElectrician
-            ? "border-amber-400 bg-amber-50 text-amber-950"
-            : "border-[#758777]/40 bg-white text-[#172536]"
-        }`}
+        className={`rounded-2xl border p-4 text-sm ${terminology.isElectrician
+          ? "border-[#8c7b33]/50 bg-[#fcfaf2] text-[#10292d]"
+          : "border-[#2f7d57]/30 bg-white text-[#10292d]"
+          }`}
       >
-        <strong>{terminology.displayName} Safety Reminder:</strong>{" "}
+        <strong className={terminology.isElectrician ? "text-[#8c7b33]" : "text-[#2f7d57]"}>
+          {terminology.displayName} Safety Reminder:
+        </strong>{" "}
         {terminology.apprenticeSafetyBanner}
       </div>
 
-      <section className="rounded-xl border border-[#E7E5DF] bg-white p-6 shadow-sm">
-        <h2 className="font-heading text-lg font-bold text-[#172536]">
-          Search or Ask a Question
-        </h2>
-        <p className="mt-1 text-xs text-[#777B80]">
-          Responses are grounded strictly in approved guides. If no approved guide matches, the
-          assistant refuses rather than guessing.
-        </p>
-        <form onSubmit={handleAskSubmit} className="mt-4 flex flex-col gap-3 sm:flex-row">
-          <label htmlFor="apprentice-ask-input" className="sr-only">
-            Ask a workshop question
-          </label>
-          <input
-            id="apprentice-ask-input"
-            type="text"
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            placeholder="Ask about a fault symptom, tool check, or isolation step..."
-            className="flex-1 rounded-lg border border-[#E7E5DF] px-4 py-2.5 text-sm"
-          />
-          <button
-            type="submit"
-            className="rounded-lg bg-[#172536] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#172536]/90"
-          >
-            Ask Assistant
-          </button>
-        </form>
+      {/* Deep Teal Hero Companion Ask Panel */}
+      <section data-kr-dash className="kr-deep p-6 sm:p-8">
+        <div className="relative z-10 space-y-4">
+          <TealLabel dark>Grounded Apprentice Companion</TealLabel>
+          <h2 className="kr-h2 !text-2xl !text-[#eef2ec] sm:!text-3xl">
+            Search or Ask a Question
+          </h2>
+          <p className="max-w-2xl text-xs leading-relaxed text-[#93aaa6] sm:text-sm">
+            Responses are grounded strictly in approved guides. If no approved guide matches, the
+            assistant refuses rather than guessing.
+          </p>
 
-        <div className="mt-4 flex flex-wrap gap-2">
-          {terminology.suggestedQuickQuestions.map((q) => (
-            <button
-              key={q}
-              type="button"
-              onClick={() => navigate(`/apprentice/assistant?q=${encodeURIComponent(q)}`)}
-              className="rounded-lg border border-[#E7E5DF] bg-[#F7F6F2] px-3 py-1.5 text-xs font-medium text-[#172536] hover:border-[#416B8A]"
-            >
-              {q}
+          <form onSubmit={handleAskSubmit} className="flex flex-col gap-3 sm:flex-row">
+            <label htmlFor="apprentice-ask-input" className="sr-only">
+              Ask a workshop question
+            </label>
+            <input
+              id="apprentice-ask-input"
+              type="text"
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              placeholder="Ask about a fault symptom, tool check, or isolation step..."
+              className="kr-input flex-1 !rounded-full !border-white/15 !bg-white !px-5"
+            />
+            <button type="submit" className="kr-btn kr-btn-lilac shrink-0">
+              Ask Assistant
             </button>
-          ))}
+          </form>
+
+          <div className="flex flex-wrap gap-2 pt-1">
+            {terminology.suggestedQuickQuestions.map((q) => (
+              <button
+                key={q}
+                type="button"
+                onClick={() => navigate(`/apprentice/assistant?q=${encodeURIComponent(q)}`)}
+                className="rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-medium text-[#eef2ec] transition hover:bg-white/15"
+              >
+                {q}
+              </button>
+            ))}
+          </div>
         </div>
       </section>
 
-      <section className="rounded-xl border border-[#E7E5DF] bg-white p-5 shadow-sm">
-        <h2 className="font-heading text-base font-bold text-[#172536]">
+      <section className="kr-paper p-5">
+        <h2 className="text-base font-medium tracking-tight text-[#10292d]">
           Trade / Category Navigation
         </h2>
         <div className="mt-3 flex flex-wrap gap-2">
           {trades
-            .filter((t) => t.slug === "motorcycle-mechanics" || t.slug === "electrical-work")
+            .filter((t) => t.is_active)
             .map((trade) => (
               <button
                 key={trade.id}
                 type="button"
                 onClick={() => setSelectedTradeSlug(trade.slug)}
-                className={`rounded-lg px-4 py-2 text-xs font-semibold transition ${
-                  activeTrade?.id === trade.id
-                    ? "bg-[#172536] text-white"
-                    : "border border-[#E7E5DF] bg-[#F7F6F2] text-[#172536]"
-                }`}
+                className={`kr-btn !min-h-[34px] !px-4 text-xs ${activeTrade?.id === trade.id ? "kr-btn-dark" : "kr-btn-ghost"
+                  }`}
               >
                 {trade.name}
               </button>
             ))}
-          <Link
-            to="/library"
-            className="rounded-lg border border-[#416B8A] px-4 py-2 text-xs font-semibold text-[#416B8A]"
-          >
+          <Link to="/library" className="kr-btn kr-btn-lilac !min-h-[34px] !px-4 text-xs">
             Open Full Approved Library
           </Link>
         </div>
       </section>
 
-      {error && (
-        <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900">
+      {error && !authUser && error.toLowerCase().includes("sign-in") ? (
+        <PointerGlowCard data-kr-dash className="p-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <TealLabel>{round2DemoAccess ? "Apprentice View" : "Apprentice Sign In"}</TealLabel>
+              <p className="mt-1.5 text-sm text-[#10292d]">
+                {round2DemoAccess
+                  ? "Select Apprentice View in the top navigation to browse approved workshop guides."
+                  : "Sign in with an apprentice account at Sign In to access approved workshop guides."}
+              </p>
+            </div>
+            {round2DemoAccess ? (
+              <button
+                type="button"
+                onClick={() => void enterDemoRole("apprentice")}
+                className="kr-btn kr-btn-dark"
+              >
+                Open Apprentice View
+              </button>
+            ) : (
+              <Link to="/login?next=%2Fapprentice" className="kr-btn kr-btn-dark">
+                Sign In
+              </Link>
+            )}
+          </div>
+        </PointerGlowCard>
+      ) : error ? (
+        <div
+          role="alert"
+          className="rounded-2xl border border-red-300 bg-red-50 p-4 text-sm text-red-900"
+        >
           {error}
         </div>
-      )}
+      ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-12">
-        <section className="rounded-xl border border-[#E7E5DF] bg-white p-6 shadow-sm lg:col-span-7">
-          <h2 className="font-heading text-lg font-bold text-[#172536]">
+      <div data-kr-dash className="grid gap-6 lg:grid-cols-12">
+        <section className="kr-paper p-6 lg:col-span-7">
+          <h2 className="text-lg font-medium tracking-tight text-[#10292d]">
             Approved Guide Recommendations ({approvedGuides.length})
           </h2>
           {loading ? (
-            <p className="mt-3 text-sm text-[#777B80]">Loading approved guides...</p>
+            <p className="mt-3 text-sm text-[#66726f]">Loading approved guides...</p>
           ) : approvedGuides.length === 0 ? (
-            <p className="mt-3 text-sm text-[#777B80]">
-              No verified approved guides are published yet. Demonstration, draft, and
-              pending-review guides are excluded from apprentice knowledge.
-            </p>
+            <div className="mt-4 space-y-3 text-sm text-[#66726f]">
+              <p>
+                No knowledge guides available yet. Only approved, non-demonstration guides appear
+                here.
+              </p>
+              <Link
+                to="/library"
+                className="kr-btn kr-btn-ghost !min-h-[34px] !px-4 text-xs"
+              >
+                Explore Approved Guides
+              </Link>
+            </div>
           ) : (
-            <div className="mt-4 space-y-3">
+            <div className="mt-4 divide-y divide-[#e2e0d6] rounded-xl border border-[#e2e0d6]">
               {approvedGuides.map((guide) => (
-                <article
-                  key={guide.id}
-                  className="rounded-lg border border-[#E7E5DF] bg-[#F7F6F2] p-4"
-                >
+                <article key={guide.id} className="p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Link
                       to={`/master/guide/${guide.id}`}
-                      className="font-heading text-base font-bold text-[#172536] hover:text-[#416B8A] hover:underline"
+                      className="text-base font-medium text-[#10292d] hover:text-[#8c7b33] hover:underline"
                     >
                       {guide.title}
                     </Link>
                     <OriginBadge originType={guide.origin_type} isDemo={guide.is_demo} />
                   </div>
-                  <p className="mt-1 text-xs text-[#777B80]">{guide.summary}</p>
-                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#777B80]">
+                  <p className="mt-1 text-xs leading-relaxed text-[#66726f]">{guide.summary}</p>
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#66726f]">
                     <span>
                       {guide.trade_name} · Approved Rev {guide.approved_revision_number}
                     </span>
                     <Link
                       to={`/pdf/${guide.id}`}
-                      className="font-semibold text-[#416B8A] hover:underline"
+                      className="font-medium text-[#0f3238] hover:underline"
                     >
                       A4 Reference
                     </Link>
@@ -192,38 +252,42 @@ export function ApprenticeDashboardPage() {
           )}
         </section>
 
-        <section className="rounded-xl border border-[#E7E5DF] bg-white p-6 shadow-sm lg:col-span-5">
-          <h2 className="font-heading text-lg font-bold text-[#172536]">
+        <section className="kr-paper p-6 lg:col-span-5">
+          <h2 className="text-lg font-medium tracking-tight text-[#10292d]">
             Recent Learning Activity
           </h2>
           {recentQueries.length === 0 ? (
-            <p className="mt-3 text-sm text-[#777B80]">
-              No apprentice questions logged yet. Ask the assistant to start learning history.
-            </p>
+            <div className="mt-4 space-y-3 text-sm text-[#66726f]">
+              <p>No questions asked yet.</p>
+              <Link
+                to="/apprentice/assistant"
+                className="kr-btn kr-btn-lilac !min-h-[34px] !px-4 text-xs"
+              >
+                Open Assistant
+              </Link>
+            </div>
           ) : (
             <ul className="mt-4 space-y-2.5 text-xs">
               {recentQueries.map((item) => (
-                <li
-                  key={item.id}
-                  className="rounded-lg border border-[#E7E5DF] bg-[#F7F6F2] p-3"
-                >
+                <li key={item.id} className="kr-paper-soft p-3.5">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="font-semibold text-[#172536]">&ldquo;{item.query_text}&rdquo;</div>
+                    <div className="font-medium text-[#10292d]">&ldquo;{item.query_text}&rdquo;</div>
                     <span
-                      className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                        item.is_refusal || item.matched_guide_id === null
-                          ? "bg-amber-100 text-amber-900"
-                          : "bg-[#758777]/20 text-[#374B39]"
-                      }`}
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${item.is_refusal || item.matched_guide_id === null
+                        ? "bg-[#8c7b33]/15 text-[#8c7b33]"
+                        : "bg-[#2f7d57]/12 text-[#2f7d57]"
+                        }`}
                     >
-                      {item.is_refusal || item.matched_guide_id === null ? "Refused" : "Approved Match"}
+                      {item.is_refusal || item.matched_guide_id === null
+                        ? "Refused"
+                        : "Approved Match"}
                     </span>
                   </div>
-                  <div className="mt-1 text-[#777B80]">{item.response_summary}</div>
+                  <div className="mt-1 text-[#66726f]">{item.response_summary}</div>
                   {item.matched_guide_id !== null && (
                     <Link
                       to={`/master/guide/${item.matched_guide_id}`}
-                      className="mt-1.5 inline-block font-semibold text-[#416B8A] hover:underline"
+                      className="mt-1.5 inline-block font-medium text-[#0f3238] hover:underline"
                     >
                       Open Matched Guide →
                     </Link>
@@ -233,6 +297,7 @@ export function ApprenticeDashboardPage() {
             </ul>
           )}
         </section>
+      </div>
       </div>
     </AppShell>
   );

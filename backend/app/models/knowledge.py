@@ -29,6 +29,7 @@ class KnowledgeGuide(Base):
     author_worker_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("worker_profiles.id", ondelete="RESTRICT"), nullable=False, index=True
     )
+    author_name_override: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     source_session_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("interview_sessions.id", ondelete="SET NULL"), nullable=True
     )
@@ -105,6 +106,7 @@ class GuideRevision(Base):
     missing_fields_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     field_sources_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     correction_history_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    trade_metadata_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     verification_notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     change_summary: Mapped[str] = mapped_column(String(255), nullable=False, default="Initial draft")
     parent_revision_number: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)

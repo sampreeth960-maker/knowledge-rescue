@@ -20,6 +20,8 @@ class WorkerProfile(Base):
     __tablename__ = "worker_profiles"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    username: Mapped[Optional[str]] = mapped_column(String(64), unique=True, nullable=True, index=True)
+    pin_hash: Mapped[str] = mapped_column(String(256), nullable=False, default="")
     full_name: Mapped[str] = mapped_column(String(120), nullable=False)
     role: Mapped[str] = mapped_column(
         String(48), nullable=False, index=True
@@ -46,3 +48,13 @@ class WorkerProfile(Base):
     trade = relationship("TradeCategory")
     workshop = relationship("Workshop", back_populates="workers")
     preferred_language = relationship("Language")
+
+
+class RevokedToken(Base):
+    """Server-side blacklist of revoked session token JTIs on explicit sign-out."""
+
+    __tablename__ = "revoked_tokens"
+
+    jti: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    revoked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

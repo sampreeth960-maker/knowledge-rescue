@@ -35,6 +35,7 @@ from app.schemas.knowledge import (
 from app.services.assistant.responder import build_assistant_response
 from app.services.assistant.retrieval import retrieve_approved_guides
 from app.services.assistant.safety import evaluate_query_safety
+from app.services.trade_profiles import PRIMARY_EQUIP_KEY_BY_TRADE, TRADE_CHECKLIST_KEYS
 
 ALLOWED_STATUS_TRANSITIONS: Dict[str, Set[str]] = {
     "draft": {"pending_review", "archived"},
@@ -74,6 +75,8 @@ ELECTRICIAN_CHECKLIST_KEYS: tuple[str, ...] = (
     "qualified_electrician_review",
     "verification_documented",
 )
+
+OPTIONAL_CHECKLIST_KEYS: Set[str] = {"verification_documented"}
 
 
 def _slugify(title: str) -> str:
@@ -124,7 +127,7 @@ def _parse_steps(raw: str) -> List[GuideStep]:
 
 def _compute_missing_fields(
     *,
-    is_elec: bool,
+    trade_slug: str,
     equipment_details: str,
     circuit_or_location: str,
     problem_description: str,
@@ -136,15 +139,28 @@ def _compute_missing_fields(
     safety_warnings: List[str],
     verification_notes: str,
 ) -> List[str]:
+    is_elec = trade_slug == "electrical-work"
     missing: List[str] = []
     if not equipment_details.strip():
-        missing.append("electrical_system" if is_elec else "vehicle_make_model")
+        missing.append(PRIMARY_EQUIP_KEY_BY_TRADE.get(trade_slug, "vehicle_make_model"))
     if not circuit_or_location.strip():
-        missing.append("circuit_location" if is_elec else "problem_location")
+        loc_map = {
+            "electrical-work": "circuit_location",
+            "carpentry": "joint_construction",
+            "plumbing": "plumbing_system_location",
+            "welding": "joint_position",
+        }
+        missing.append(loc_map.get(trade_slug, "problem_location"))
     if not problem_description.strip():
         missing.append("observed_fault" if is_elec else "problem_description")
     if not conditions.strip():
-        missing.append("operating_conditions_load" if is_elec else "conditions_and_speed")
+        cond_map = {
+            "electrical-work": "operating_conditions_load",
+            "carpentry": "dimensions_measurements",
+            "plumbing": "supply_drainage_type",
+            "welding": "welding_process_equipment",
+        }
+        missing.append(cond_map.get(trade_slug, "conditions_and_speed"))
     if not symptoms:
         missing.append("symptoms")
     if not diagnostic_observations:
@@ -152,11 +168,24 @@ def _compute_missing_fields(
     if not tools_required:
         missing.append("tools_and_equipment")
     if not steps:
-        missing.append("work_performed" if is_elec else "repair_steps")
+        step_key = (
+            "work_performed"
+            if is_elec
+            else "work_steps"
+            if trade_slug in ("carpentry", "welding")
+            else "repair_steps"
+        )
+        missing.append(step_key)
     if not safety_warnings:
         missing.append("safety_precautions")
     if not verification_notes.strip():
-        missing.append("verification" if is_elec else "post_repair_verification")
+        verif_map = {
+            "electrical-work": "verification",
+            "carpentry": "post_work_verification",
+            "plumbing": "testing_verification",
+            "welding": "finishing_quality_checks",
+        }
+        missing.append(verif_map.get(trade_slug, "post_repair_verification"))
     return missing
 
 
@@ -189,6 +218,7 @@ def serialize_revision(rev: GuideRevision) -> GuideRevisionRead:
         missing_fields=_parse_json_list(rev.missing_fields_json),
         field_sources=sources_str,
         correction_history=_parse_correction_list(rev.correction_history_json),
+        trade_metadata=_parse_json_dict(getattr(rev, "trade_metadata_json", "{}")),
         verification_notes=rev.verification_notes,
         change_summary=rev.change_summary,
         edited_by_worker_id=rev.edited_by_worker_id,
@@ -226,6 +256,10 @@ def serialize_guide(
     if guide.source_session is not None and guide.source_session.transcript is not None:
         transcript_text = guide.source_session.transcript.raw_text
 
+    author_display = (guide.author_name_override or "").strip() or (
+        guide.author_worker.full_name if guide.author_worker else None
+    )
+
     if apprentice_only and approved_rev is not None:
         serialized_approved = serialize_revision(approved_rev)
         return KnowledgeGuideRead(
@@ -248,7 +282,7 @@ def serialize_guide(
             updated_at=guide.updated_at,
             trade_slug=guide.trade.slug if guide.trade else None,
             trade_name=guide.trade.name if guide.trade else None,
-            author_name=guide.author_worker.full_name if guide.author_worker else None,
+            author_name=author_display,
             workshop_name=workshop_name,
             source_transcript_text=transcript_text,
             latest_revision=serialized_approved,
@@ -275,7 +309,7 @@ def serialize_guide(
         updated_at=guide.updated_at,
         trade_slug=guide.trade.slug if guide.trade else None,
         trade_name=guide.trade.name if guide.trade else None,
-        author_name=guide.author_worker.full_name if guide.author_worker else None,
+        author_name=author_display,
         workshop_name=workshop_name,
         source_transcript_text=transcript_text,
         latest_revision=serialize_revision(latest_rev) if latest_rev else None,
@@ -318,9 +352,8 @@ def create_guide(db: Session, payload: KnowledgeGuideCreate) -> KnowledgeGuideRe
         if db.get(InterviewSession, payload.source_session_id) is None:
             raise NotFoundError(f"Interview session {payload.source_session_id} was not found.")
 
-    is_elec = trade.slug == "electrical-work"
     missing_fields = payload.missing_fields or _compute_missing_fields(
-        is_elec=is_elec,
+        trade_slug=trade.slug,
         equipment_details=payload.equipment_details,
         circuit_or_location=payload.circuit_or_location,
         problem_description=payload.problem_description,
@@ -340,6 +373,7 @@ def create_guide(db: Session, payload: KnowledgeGuideCreate) -> KnowledgeGuideRe
         summary=payload.summary.strip(),
         trade_id=payload.trade_id,
         author_worker_id=payload.author_worker_id,
+        author_name_override=payload.author_name_override.strip(),
         source_session_id=payload.source_session_id,
         language_code=payload.language_code,
         status="draft",
@@ -374,6 +408,7 @@ def create_guide(db: Session, payload: KnowledgeGuideCreate) -> KnowledgeGuideRe
         missing_fields_json=json.dumps(missing_fields, ensure_ascii=False),
         field_sources_json=json.dumps(payload.field_sources, ensure_ascii=False),
         correction_history_json=json.dumps(payload.correction_history, ensure_ascii=False),
+        trade_metadata_json=json.dumps(payload.trade_metadata, ensure_ascii=False),
         verification_notes=payload.verification_notes.strip(),
         change_summary="Initial draft capture",
         edited_by_worker_id=payload.author_worker_id,
@@ -559,9 +594,14 @@ def update_guide(
         else latest_rev.verification_notes
     )
 
-    is_elec = bool(guide.trade and guide.trade.slug == "electrical-work")
+    trade_slug = guide.trade.slug if guide.trade else "motorcycle-mechanics"
+    new_trade_meta = (
+        payload.trade_metadata
+        if payload.trade_metadata is not None
+        else _parse_json_dict(getattr(latest_rev, "trade_metadata_json", "{}"))
+    )
     new_missing = _compute_missing_fields(
-        is_elec=is_elec,
+        trade_slug=trade_slug,
         equipment_details=new_equipment,
         circuit_or_location=new_circuit_loc,
         problem_description=new_problem,
@@ -599,6 +639,7 @@ def update_guide(
         missing_fields_json=json.dumps(new_missing, ensure_ascii=False),
         field_sources_json=latest_rev.field_sources_json,
         correction_history_json=latest_rev.correction_history_json,
+        trade_metadata_json=json.dumps(new_trade_meta, ensure_ascii=False),
         verification_notes=new_notes,
         change_summary=payload.change_summary.strip(),
         edited_by_worker_id=payload.edited_by_worker_id or guide.author_worker_id,
@@ -635,18 +676,26 @@ def update_guide(
 
 
 def transition_guide_status(
-    db: Session, guide_id: int, payload: GuideStatusTransition
+    db: Session,
+    guide_id: int,
+    payload: GuideStatusTransition,
+    *,
+    caller_auth_role: Optional[str] = None,
+    caller_worker_id: Optional[int] = None,
 ) -> KnowledgeGuideRead:
     """Transition a knowledge guide through its lifecycle state machine."""
     guide = _load_guide(db, guide_id)
     current_status = guide.status
     target_status = payload.target_status
 
+    effective_actor_id = (
+        payload.actor_worker_id if payload.actor_worker_id is not None else caller_worker_id
+    )
     actor_worker: Optional[WorkerProfile] = None
-    if payload.actor_worker_id is not None:
-        actor_worker = db.get(WorkerProfile, payload.actor_worker_id)
+    if effective_actor_id is not None:
+        actor_worker = db.get(WorkerProfile, effective_actor_id)
         if actor_worker is None:
-            raise NotFoundError(f"Actor worker {payload.actor_worker_id} was not found.")
+            raise NotFoundError(f"Actor worker {effective_actor_id} was not found.")
 
     if current_status == target_status:
         raise ConflictError(f"Knowledge guide is already in '{target_status}' status.")
@@ -668,6 +717,8 @@ def transition_guide_status(
     is_elec = bool(guide.trade and guide.trade.slug == "electrical-work")
 
     if target_status == "approved":
+        if caller_auth_role == "apprentice":
+            raise ForbiddenError("Apprentice sessions cannot approve knowledge guides.")
         if actor_worker is None:
             raise ForbiddenError("Approving a knowledge guide requires an identified reviewer.")
         if actor_worker.role in APPRENTICE_ROLES:
@@ -675,6 +726,10 @@ def transition_guide_status(
                 "Apprentice profiles are not authorized to approve knowledge guides."
             )
         if is_elec:
+            if caller_auth_role is not None and caller_auth_role != "electrician_reviewer":
+                raise ForbiddenError(
+                    "Only an authenticated qualified Electrician Reviewer may approve Electrical Work guides."
+                )
             if not payload.qualified_electrical_review:
                 raise ForbiddenError(
                     "Electrician knowledge guides require qualified electrical review confirmation before approval."
@@ -683,11 +738,15 @@ def transition_guide_status(
                 raise ForbiddenError(
                     "Only an experienced electrician or qualified electrical reviewer may approve electrical knowledge guides."
                 )
-
-        if payload.checklist:
-            required_keys = (
-                ELECTRICIAN_CHECKLIST_KEYS if is_elec else MOTORCYCLE_CHECKLIST_KEYS
+        elif caller_auth_role is not None and caller_auth_role != "master_mechanic":
+            raise ForbiddenError(
+                "Only an authenticated Master Mechanic may approve non-electrical trade guides."
             )
+
+        slug = guide.trade.slug if guide.trade else "motorcycle-mechanics"
+        all_trade_keys = TRADE_CHECKLIST_KEYS.get(slug, MOTORCYCLE_CHECKLIST_KEYS)
+        required_keys = [k for k in all_trade_keys if k not in OPTIONAL_CHECKLIST_KEYS]
+        if payload.checklist:
             missing_checks = [k for k in required_keys if not payload.checklist.get(k)]
             if missing_checks:
                 raise ValidationAppError(
@@ -706,7 +765,7 @@ def transition_guide_status(
         guide.title = current_rev.title
         guide.summary = current_rev.summary
         guide.approved_revision_number = guide.current_revision_number
-        guide.approved_by_worker_id = payload.actor_worker_id
+        guide.approved_by_worker_id = actor_worker.id
         guide.approved_at = datetime.now(timezone.utc)
     else:
         current_rev.approval_status_at_revision = target_status
@@ -718,7 +777,7 @@ def transition_guide_status(
             revision_number=guide.current_revision_number,
             from_status=current_status,
             to_status=target_status,
-            actor_worker_id=payload.actor_worker_id,
+            actor_worker_id=effective_actor_id,
             reviewer_role_snapshot=actor_worker.role if actor_worker else "",
             checklist_json=json.dumps(payload.checklist, ensure_ascii=False),
             notes=payload.notes.strip(),
@@ -821,12 +880,15 @@ def list_apprentice_queries(
     db: Session,
     *,
     trade_id: Optional[int] = None,
+    worker_id: Optional[int] = None,
     limit: int = 20,
 ) -> List[ApprenticeQueryRead]:
     """Return recent apprentice queries for learning activity history."""
     stmt = select(ApprenticeQuery).order_by(ApprenticeQuery.id.desc()).limit(limit)
     if trade_id is not None:
         stmt = stmt.where(ApprenticeQuery.trade_id == trade_id)
+    if worker_id is not None:
+        stmt = stmt.where(ApprenticeQuery.apprentice_worker_id == worker_id)
     records = list(db.scalars(stmt).all())
     return [serialize_apprentice_query(r) for r in records]
 
