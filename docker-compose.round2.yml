@@ -1,0 +1,12 @@
+# Local-only Docker Compose override for Round 2 two-card demo access.
+# Standard `docker compose up` remains in production mode with Round 2 demo access disabled.
+# Launch Round 2 local demo mode with:
+#   docker compose -f docker-compose.yml -f docker-compose.round2.yml up -d
+
+services:
+  backend:
+    environment:
+      KR_APP_ENV: "demo"
+      KR_ROUND2_DEMO_ACCESS: "true"
+      KR_ENABLE_HACKATHON_DEMO: "true"
+      KR_CORS_ORIGINS: ${KR_CORS_ORIGINS:-http://localhost:8081,http://127.0.0.1:8081}

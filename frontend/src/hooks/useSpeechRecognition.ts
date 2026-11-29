@@ -184,8 +184,19 @@ export function useSpeechRecognition({
   const pauseRequestedRef = useRef(false);
   const manualStopRef = useRef(false);
   const recoveryScheduledRef = useRef(false);
+  const manualEditLockedRef = useRef(false);
+  const endWaitersRef = useRef<Array<() => void>>([]);
   const statusRef = useRef<RecognitionStatus>(status);
   statusRef.current = status;
+
+  const resolveEndWaiters = useCallback(() => {
+    const waiters = endWaitersRef.current;
+    if (waiters.length === 0) return;
+    endWaitersRef.current = [];
+    for (const resolve of waiters) {
+      resolve();
+    }
+  }, []);
 
   const recoverTimerRef = useRef<number | null>(null);
   const activityTimerRef = useRef<number | null>(null);
@@ -369,6 +380,9 @@ export function useSpeechRecognition({
       interimTranscriptRef.current = "";
       setInterimTranscript("");
       if (!pending) return false;
+      if (!wantListeningRef.current && manualEditLockedRef.current) {
+        return false;
+      }
 
       const targetInstanceId = instanceIdOverride ?? activeInstanceIdRef.current;
       const nextSegs = appendProvisionalSegment(segmentsRef.current, pending, {
@@ -698,6 +712,19 @@ export function useSpeechRecognition({
           });
           return;
         }
+        if (!wantListeningRef.current && manualEditLockedRef.current) {
+          setRejectedResultsCount((prev) => prev + 1);
+          logDiag("result", {
+            instanceId: currentInstanceId,
+            resultIndex: event.resultIndex,
+            resultsCount: event.results.length,
+            accepted: false,
+            rejectionReason: "manual_edit_locked",
+            transcriptLengthBefore: lenBefore,
+            transcriptLengthAfter: lenBefore,
+          });
+          return;
+        }
         lastActivityAtRef.current = Date.now();
         pulseSpeechActivity();
         noSpeechCountRef.current = 0;
@@ -810,6 +837,13 @@ export function useSpeechRecognition({
           setUnfinalizedInterimWarning(null);
           setIsConfirmed(false);
           setAcceptedResultsCount((prev) => prev + finalizedBatch.length);
+          saveTranscriptCheckpoint(checkpointKey, {
+            segments: nextSegs,
+            finalTranscript: joined,
+            originalRecognizedTranscript: joined,
+            elapsedSeconds,
+            savedAt: new Date().toISOString(),
+          });
           const hint = suggestsPoorRecognitionQuality(
             confidencesRef.current,
             noSpeechCountRef.current
@@ -908,7 +942,10 @@ export function useSpeechRecognition({
       };
 
       recognition.onend = () => {
-        if (isStale()) return;
+        if (isStale()) {
+          resolveEndWaiters();
+          return;
+        }
         logDiag("end", { instanceId: currentInstanceId });
         commitPendingInterimAsProvisional("recognition-end", currentInstanceId);
         setIsSpeechActive(false);
@@ -916,6 +953,7 @@ export function useSpeechRecognition({
         if (pauseRequestedRef.current) {
           statusRef.current = "paused";
           setStatus("paused");
+          resolveEndWaiters();
           return;
         }
 
@@ -923,21 +961,25 @@ export function useSpeechRecognition({
           const next = statusRef.current === "error" ? "error" : "stopped";
           statusRef.current = next;
           setStatus(next);
+          resolveEndWaiters();
           return;
         }
 
         if (recoveryScheduledRef.current) {
+          resolveEndWaiters();
           return;
         }
 
         if (wantListeningRef.current) {
           scheduleRestart(token, "silence-end", launchRecognitionSession);
+          resolveEndWaiters();
           return;
         }
 
         const next = statusRef.current === "error" ? "error" : "stopped";
         statusRef.current = next;
         setStatus(next);
+        resolveEndWaiters();
       };
 
       recognitionRef.current = recognition;
@@ -1008,6 +1050,7 @@ export function useSpeechRecognition({
     setErrorMessage(null);
     setCoordinationNotice(null);
     setPoorQualityHint(null);
+    manualEditLockedRef.current = false;
 
     const Ctor = getSpeechRecognitionConstructor();
     if (!Ctor) {
@@ -1133,6 +1176,7 @@ export function useSpeechRecognition({
       pauseRequestedRef.current = false;
       manualStopRef.current = false;
       recoveryScheduledRef.current = false;
+      manualEditLockedRef.current = false;
       silenceCycleRef.current = 0;
       sessionTokenRef.current += 1;
       launchRecognitionSession(sessionTokenRef.current, false);
@@ -1176,8 +1220,11 @@ export function useSpeechRecognition({
 
   const updateTranscript = useCallback(
     (nextText: string) => {
+      if (!wantListeningRef.current) {
+        manualEditLockedRef.current = true;
+      }
       finalTranscriptRef.current = nextText;
-      segmentsRef.current = nextText.trim()
+      const nextSegs: TranscriptSegment[] = nextText.trim()
         ? [
             {
               id: `manual-${Date.now()}`,
@@ -1191,7 +1238,15 @@ export function useSpeechRecognition({
             },
           ]
         : [];
-      setSegments(segmentsRef.current);
+      segmentsRef.current = nextSegs;
+      setSegments(nextSegs);
+      saveTranscriptCheckpoint(checkpointKey, {
+        segments: nextSegs,
+        finalTranscript: nextText,
+        originalRecognizedTranscript: originalRecognizedTranscript || nextText,
+        elapsedSeconds,
+        savedAt: new Date().toISOString(),
+      });
       setFinalTranscript((prev) => {
         if (prev !== nextText && originalRecognizedTranscript.trim()) {
           setCorrectionHistory((hist) => [
@@ -1207,16 +1262,67 @@ export function useSpeechRecognition({
       });
       setIsConfirmed(false);
     },
-    [locale, originalRecognizedTranscript]
+    [checkpointKey, elapsedSeconds, locale, originalRecognizedTranscript]
   );
 
   const getLatestTranscript = useCallback(() => finalTranscriptRef.current, []);
+
+  const finalizeTranscript = useCallback(
+    async (timeoutMs = 150): Promise<string> => {
+      const curStatus = statusRef.current;
+      const wasActive =
+        wantListeningRef.current ||
+        curStatus === "listening" ||
+        curStatus === "waiting_for_speech" ||
+        curStatus === "restarting" ||
+        curStatus === "stopping" ||
+        curStatus === "paused";
+
+      if (wasActive) {
+        const hasLiveRec =
+          Boolean(recognitionRef.current) &&
+          (curStatus === "listening" ||
+            curStatus === "waiting_for_speech" ||
+            curStatus === "restarting");
+        const settlePromise = hasLiveRec
+          ? new Promise<void>((resolve) => {
+              let settled = false;
+              const done = () => {
+                if (settled) return;
+                settled = true;
+                resolve();
+              };
+              endWaitersRef.current.push(done);
+              window.setTimeout(done, timeoutMs);
+            })
+          : Promise.resolve();
+
+        stop();
+        await settlePromise;
+      }
+
+      commitPendingInterimAsProvisional("finalize-transcript");
+      if ((import.meta as { env?: { DEV?: boolean } }).env?.DEV) {
+        console.debug("[KR-Speech] finalizeTranscript", {
+          instanceId: activeInstanceIdRef.current,
+          segmentIds: segmentsRef.current.map((s) => s.id),
+          finalCount: segmentsRef.current.filter((s) => s.source === "final").length,
+          provisionalCount: segmentsRef.current.filter((s) => s.source === "provisional").length,
+          transcriptLength: finalTranscriptRef.current.length,
+        });
+      }
+      return finalTranscriptRef.current;
+    },
+    [commitPendingInterimAsProvisional, stop]
+  );
 
   const clearTranscript = useCallback(() => {
     wantListeningRef.current = false;
     pauseRequestedRef.current = false;
     manualStopRef.current = true;
     recoveryScheduledRef.current = false;
+    manualEditLockedRef.current = false;
+    resolveEndWaiters();
     sessionTokenRef.current += 1;
     clearTimers();
     abortCurrentInstance();
@@ -1302,6 +1408,7 @@ export function useSpeechRecognition({
     stop,
     updateTranscript,
     getLatestTranscript,
+    finalizeTranscript,
     clearTranscript,
   };
 }

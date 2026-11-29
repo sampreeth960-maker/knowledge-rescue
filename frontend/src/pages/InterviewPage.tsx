@@ -158,17 +158,11 @@ export function InterviewPage() {
     statusTag: "answered" | "skipped" | "unknown" | "not_applicable"
   ) => {
     if (submittingTurnRef.current) return;
-    if (
-      recognition.status === "listening" ||
-      recognition.status === "waiting_for_speech" ||
-      recognition.status === "restarting" ||
-      recognition.status === "paused"
-    ) {
-      recognition.stop();
-    }
+    const finalizedTranscript =
+      statusTag === "answered" ? await recognition.finalizeTranscript() : "";
     const resolvedText =
       statusTag === "answered"
-        ? recognition.getLatestTranscript().trim() || text.trim()
+        ? (finalizedTranscript || recognition.getLatestTranscript()).trim() || text.trim()
         : text;
     if (statusTag === "answered" && !resolvedText) return;
     submittingTurnRef.current = true;
@@ -183,6 +177,17 @@ export function InterviewPage() {
         is_skipped: statusTag === "skipped",
         duration_seconds: recognition.elapsedSeconds > 0 ? recognition.elapsedSeconds : undefined,
       });
+      const persisted = updated.qa_entries?.some(
+        (entry) => entry.question_key === currentQuestionKey
+      );
+      if ((import.meta as { env?: { DEV?: boolean } }).env?.DEV) {
+        console.debug("[KR-Interview] submitTurn persisted", {
+          sessionId: session.id,
+          questionKey: currentQuestionKey,
+          submittedLength: resolvedText.length,
+          persisted: Boolean(persisted),
+        });
+      }
       setSession(updated);
       recognition.clearTranscript();
     } catch (err) {

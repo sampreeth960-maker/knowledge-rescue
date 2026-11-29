@@ -27,6 +27,54 @@ function stripTrailingPunct(s: string): string {
 }
 
 /**
+ * Reconcile a trailing provisional segment in place when a corresponding final
+ * recognition result arrives, preventing duplicate text across silence/restart/pause.
+ */
+export function reconcileProvisionalSegment(
+  existing: TranscriptSegment[],
+  incomingText: string,
+  meta: {
+    locale: string;
+    sessionToken: number;
+    resultIndex: number;
+    confidence?: number;
+  }
+): TranscriptSegment[] | null {
+  const clean = normalizeUnicodeTranscript(incomingText);
+  if (!clean) return null;
+
+  const last = existing[existing.length - 1];
+  if (!last || last.source !== "provisional") {
+    return null;
+  }
+
+  const lastCore = stripTrailingPunct(last.text);
+  const cleanCore = stripTrailingPunct(clean);
+  const sameInstance = last.sessionToken === meta.sessionToken;
+  const overlapsProvisional =
+    lastCore.length > 0 &&
+    (cleanCore === lastCore || cleanCore.startsWith(lastCore));
+
+  if (!sameInstance && !overlapsProvisional) {
+    return null;
+  }
+
+  const updated = [...existing];
+  updated[updated.length - 1] = {
+    id: `${meta.sessionToken}-${meta.resultIndex}-${existing.length - 1}`,
+    text: clean,
+    locale: meta.locale,
+    timestamp: new Date().toISOString(),
+    sessionToken: meta.sessionToken,
+    resultIndex: meta.resultIndex,
+    source: "final",
+    needsReview: false,
+    confidence: meta.confidence,
+  };
+  return updated;
+}
+
+/**
  * Append a browser-finalized recognition segment into an ordered list without
  * duplicating repeated indices/phrases or overwriting earlier segments.
  * If the trailing segment is a provisional segment from the same instance,
@@ -56,32 +104,12 @@ export function appendFinalSegment(
     return existing;
   }
 
-  const last = existing[existing.length - 1];
-  if (last && last.source === "provisional") {
-    const lastCore = stripTrailingPunct(last.text);
-    const cleanCore = stripTrailingPunct(clean);
-    const sameInstance = last.sessionToken === meta.sessionToken;
-    const overlapsProvisional =
-      lastCore.length > 0 &&
-      (cleanCore === lastCore || cleanCore.startsWith(`${lastCore} `));
-    if (sameInstance || overlapsProvisional) {
-      // Upgrade/reconcile trailing provisional segment when finalized
-      const updated = [...existing];
-      updated[updated.length - 1] = {
-        id: `${meta.sessionToken}-${meta.resultIndex}-${existing.length - 1}`,
-        text: clean,
-        locale: meta.locale,
-        timestamp: new Date().toISOString(),
-        sessionToken: meta.sessionToken,
-        resultIndex: meta.resultIndex,
-        source: "final",
-        needsReview: false,
-        confidence: meta.confidence,
-      };
-      return updated;
-    }
+  const reconciled = reconcileProvisionalSegment(existing, clean, meta);
+  if (reconciled) {
+    return reconciled;
   }
 
+  const last = existing[existing.length - 1];
   if (last && last.sessionToken === meta.sessionToken) {
     if (stripTrailingPunct(last.text) === stripTrailingPunct(clean)) {
       if (clean.length > last.text.length) {

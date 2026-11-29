@@ -83,7 +83,8 @@ export function NewRecordingPage() {
       return;
     }
 
-    const problemText = recognition.finalTranscript.trim();
+    const finalizedTranscript = await recognition.finalizeTranscript();
+    const problemText = (finalizedTranscript || recognition.getLatestTranscript()).trim();
     if (problemText.length < 5) {
       setError("Please provide an initial problem description before starting the interview.");
       return;
@@ -91,10 +92,6 @@ export function NewRecordingPage() {
     if (!recognition.isConfirmed) {
       setError("Please confirm the initial problem transcript statement before continuing.");
       return;
-    }
-
-    if (recognition.status === "listening") {
-      recognition.stop();
     }
 
     setSubmitting(true);
@@ -113,6 +110,7 @@ export function NewRecordingPage() {
             : "text_fallback",
         is_demo: false,
       });
+      recognition.clearTranscript();
       setSelectedTradeSlug(selectedTrade.slug);
       setActiveSessionId(created.id);
       setNotification(

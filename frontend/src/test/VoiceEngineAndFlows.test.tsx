@@ -27,6 +27,7 @@ import {
   countTranscriptWords,
   joinTranscriptSegments,
   loadTranscriptCheckpoint,
+  reconcileProvisionalSegment,
   saveTranscriptCheckpoint,
   TranscriptSegment,
 } from "../utils/transcriptManager";
@@ -1415,5 +1416,249 @@ describe("Phase 3 Voice Engine & Multilingual Integration", () => {
           "The motorcycle engine starts. There is a noise The noise increases during acceleration.",
       })
     );
+  });
+
+  it("reconciles provisional segments, protects manual edits from delayed callbacks, and restores checkpoint ordering", () => {
+    let segs: TranscriptSegment[] = [];
+    segs = appendFinalSegment(segs, "First segment.", {
+      locale: "en-IN",
+      sessionToken: 1,
+      resultIndex: 0,
+    });
+    segs = appendProvisionalSegment(segs, "Second interim", {
+      locale: "en-IN",
+      sessionToken: 1,
+    });
+    const reconciled = reconcileProvisionalSegment(segs, "Second interim finalized.", {
+      locale: "en-IN",
+      sessionToken: 2,
+      resultIndex: 0,
+    });
+    expect(reconciled).not.toBeNull();
+    expect(reconciled!.map((s) => s.text)).toEqual([
+      "First segment.",
+      "Second interim finalized.",
+    ]);
+    expect(reconciled![1].source).toBe("final");
+
+    // Checkpoint save + restore preserves exact segment ordering
+    saveTranscriptCheckpoint("order-check-1", {
+      segments: reconciled!,
+      finalTranscript: joinTranscriptSegments(reconciled!),
+      originalRecognizedTranscript: joinTranscriptSegments(reconciled!),
+      elapsedSeconds: 125,
+      savedAt: "2026-11-29T00:00:00Z",
+    });
+    const loaded = loadTranscriptCheckpoint("order-check-1");
+    expect(loaded?.segments.map((s) => s.text)).toEqual([
+      "First segment.",
+      "Second interim finalized.",
+    ]);
+    expect(loaded?.finalTranscript).toBe("First segment. Second interim finalized.");
+    clearTranscriptCheckpoint("order-check-1");
+  });
+
+  it("finalizes active interim speech on Confirm Answer & Next, protects manual edits, and handles Telugu & English 60s-5s-60s flows", async () => {
+    const user = userEvent.setup();
+    for (const testCase of [
+      {
+        langCode: "en",
+        locale: "en-IN",
+        seg1: "Engine idles rough for sixty seconds.",
+        seg2: "Clutch slips under load after five second pause.",
+        manualSuffix: " Verified manual note.",
+      },
+      {
+        langCode: "te",
+        locale: "te-IN",
+        seg1: "ఇంజిన్ అరవై సెకన్లు సరిగా నడిచింది.",
+        seg2: "ఐదు సెకన్ల విరామం తర్వాత క్లచ్ జారుతోంది.",
+        manualSuffix: " మాన్యువల్ గమనిక.",
+      },
+    ]) {
+      const recInstances: any[] = [];
+      (window as any).SpeechRecognition = vi.fn().mockImplementation(() => {
+        const inst: any = {
+          lang: "",
+          continuous: false,
+          interimResults: false,
+          maxAlternatives: 1,
+          start: vi.fn(() => {
+            inst.onstart?.();
+          }),
+          stop: vi.fn(() => {
+            inst.onend?.();
+          }),
+          abort: vi.fn(),
+        };
+        recInstances.push(inst);
+        return inst;
+      });
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: {
+          getUserMedia: vi.fn().mockResolvedValue({
+            getTracks: () => [{ stop: vi.fn() }],
+          }),
+        },
+      });
+      (window as any).MediaRecorder = vi.fn().mockImplementation(() => ({
+        state: "inactive",
+        mimeType: "audio/webm",
+        start: vi.fn(function (this: any) {
+          this.state = "recording";
+        }),
+        pause: vi.fn(function (this: any) {
+          this.state = "paused";
+        }),
+        resume: vi.fn(function (this: any) {
+          this.state = "recording";
+        }),
+        stop: vi.fn(function (this: any) {
+          this.state = "inactive";
+          this.onstop?.();
+        }),
+      }));
+
+      const sessionObj = {
+        id: 42,
+        worker_id: 1,
+        master_name: "Demo Master",
+        trade_id: 1,
+        trade_slug: "motorcycle-mechanics",
+        trade_name: "Motorcycle Mechanics",
+        language_code: testCase.langCode,
+        topic: "Clutch slip test",
+        equipment_or_vehicle: "Splendor 125",
+        initial_problem: "Clutch slips uphill",
+        capture_mode: "voice_local",
+        status: "in_progress",
+        is_demo: false,
+        started_at: "2026-11-29T00:00:00Z",
+        updated_at: "2026-11-29T00:00:00Z",
+        qa_entries: [],
+        transcripts: [],
+        suggested_prompts: ["What symptom occurs?"],
+      };
+
+      vi.spyOn(apiClient, "getAuthSession").mockResolvedValue({
+        authenticated: true,
+        round2_demo_access: true,
+        user: {
+          worker_id: 1,
+          username: "demo_master",
+          full_name: "Workshop Master Session",
+          worker_role: "master_mechanic",
+          auth_role: "master_mechanic",
+          trade_id: 1,
+          trade_slug: "motorcycle-mechanics",
+          is_demo: true,
+          demo_restricted: true,
+        },
+      });
+      vi.spyOn(apiClient, "getTrades").mockResolvedValue([
+        {
+          id: 1,
+          slug: "motorcycle-mechanics",
+          name: "Motorcycle Mechanics",
+          description: "Two-wheeler",
+          pilot_status: "active_pilot",
+          is_active: true,
+          default_prompts: [],
+          created_at: "2026-11-29T00:00:00Z",
+          updated_at: "2026-11-29T00:00:00Z",
+        },
+      ]);
+      vi.spyOn(apiClient, "getLanguages").mockResolvedValue([
+        { code: "en", name: "English", native_name: "English", script: "Latin", is_active: true, created_at: "2026-11-29T00:00:00Z" },
+        { code: "te", name: "Telugu", native_name: "తెలుగు", script: "Telugu", is_active: true, created_at: "2026-11-29T00:00:00Z" },
+      ]);
+      vi.spyOn(apiClient, "getWorkers").mockResolvedValue([]);
+      vi.spyOn(apiClient, "getWorkshops").mockResolvedValue([]);
+      vi.spyOn(apiClient, "getInterview").mockResolvedValue(sessionObj as any);
+      const appendSpy = vi
+        .spyOn(apiClient, "appendInterviewQA")
+        .mockResolvedValue({
+          ...sessionObj,
+          qa_entries: [
+            {
+              id: 99,
+              question_key: "symptoms",
+              question_text: "What symptom occurs?",
+              answer_text: `${testCase.seg1} ${testCase.seg2}`,
+              original_answer_text: `${testCase.seg1} ${testCase.seg2}`,
+              status_tag: "answered",
+              is_skipped: false,
+              was_edited: false,
+              created_at: "2026-11-29T00:01:00Z",
+              revisions: [],
+            },
+          ],
+        } as any);
+
+      clearTranscriptCheckpoint("interview-42");
+      const { unmount } = renderRoute("/master/interview?sessionId=42");
+
+      await screen.findByText("What symptom occurs?");
+      await user.click(screen.getByRole("button", { name: /Start Recording/i }));
+      await waitFor(() => expect(recInstances.length).toBe(1));
+      expect(recInstances[0].lang).toBe(testCase.locale);
+
+      // Segment 1 finalized + duplicate resultIndex ignored
+      recInstances[0].onresult?.({
+        resultIndex: 0,
+        results: [{ isFinal: true, length: 1, 0: { transcript: testCase.seg1, confidence: 0.9 } }],
+      });
+      recInstances[0].onresult?.({
+        resultIndex: 0,
+        results: [{ isFinal: true, length: 1, 0: { transcript: testCase.seg1, confidence: 0.9 } }],
+      });
+
+      // 5s silence ends instance 0; instance 1 starts
+      recInstances[0].onend?.();
+      await waitFor(() => expect(recInstances.length).toBe(2), { timeout: 2000 });
+
+      // Stale callback from instance 0 is ignored
+      recInstances[0].onresult?.({
+        resultIndex: 1,
+        results: [
+          { isFinal: true, length: 1, 0: { transcript: testCase.seg1 } },
+          { isFinal: true, length: 1, 0: { transcript: "STALE_OLD_INSTANCE_TEXT" } },
+        ],
+      });
+
+      // Segment 2 arrives as active interim while user clicks Confirm Answer & Next directly
+      recInstances[1].onresult?.({
+        resultIndex: 0,
+        results: [{ isFinal: false, length: 1, 0: { transcript: testCase.seg2 } }],
+      });
+
+      const editor = screen.getByLabelText(/Worker Answer Capture/i) as HTMLTextAreaElement;
+      expect(editor.value).toBe(testCase.seg1);
+
+      // Submit while interim is still active -> finalizeTranscript stops & commits seg2 before POST
+      await user.click(screen.getByRole("button", { name: /Confirm Answer & Next/i }));
+      await waitFor(() => expect(appendSpy).toHaveBeenCalledTimes(1));
+      expect(appendSpy).toHaveBeenCalledWith(
+        42,
+        expect.objectContaining({
+          answer_text: `${testCase.seg1} ${testCase.seg2}`,
+        })
+      );
+
+      // Manual edit protection: edit text while stopped, then fire delayed callback -> manual edit preserved
+      await user.type(editor, `Manual entry${testCase.manualSuffix}`);
+      recInstances[1].onresult?.({
+        resultIndex: 1,
+        results: [
+          { isFinal: true, length: 1, 0: { transcript: testCase.seg2 } },
+          { isFinal: true, length: 1, 0: { transcript: "DELAYED_OVERWRITE_ATTEMPT" } },
+        ],
+      });
+      expect(editor.value).toBe(`Manual entry${testCase.manualSuffix}`);
+
+      unmount();
+      vi.restoreAllMocks();
+    }
   });
 });
