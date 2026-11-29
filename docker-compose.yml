@@ -42,7 +42,7 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
     ports:
-      - "127.0.0.1:${KR_FRONTEND_PORT:-8081}:80"
+      - "127.0.0.1:${KR_FRONTEND_PORT:-8080}:80"
     depends_on:
       backend:
         condition: service_healthy
