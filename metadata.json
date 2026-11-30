@@ -1,0 +1,7 @@
+{
+  "name": "Knowledge Rescue",
+  "description": "Preserving practical skilled trade knowledge across five operational trades through structured voice-first interviews, peer verification, and grounded apprentice guidance.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}

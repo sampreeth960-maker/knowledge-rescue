@@ -1,0 +1,25 @@
+{
+  "name": "knowledge-rescue-aistudio-workspace",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Google AI Studio workspace wrapper for Knowledge Rescue (preserves original /frontend and /backend unmodified)",
+  "workspaces": [
+    "frontend"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace=knowledge-rescue-frontend",
+    "lint": "./frontend/node_modules/.bin/tsc --noEmit -p frontend/tsconfig.json && ./frontend/node_modules/.bin/tsc --noEmit -p tsconfig.aistudio-preview.json",
+    "dev": "node server.ts",
+    "start": "node server.ts"
+  },
+  "dependencies": {
+    "@types/cookie-parser": "^1.4.10",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "@types/pdfkit": "^0.17.7",
+    "cookie-parser": "^1.4.7",
+    "express": "^5.3.0",
+    "pdfkit": "^0.21.0"
+  }
+}

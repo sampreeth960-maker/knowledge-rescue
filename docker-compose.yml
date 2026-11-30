@@ -5,7 +5,7 @@ services:
       dockerfile: Dockerfile
     environment:
       KR_APP_NAME: ${KR_APP_NAME:-Knowledge Rescue}
-      KR_APP_ENV: ${KR_APP_ENV:-production}
+      KR_APP_ENV: ${KR_APP_ENV:-demo}
       KR_DEBUG: "false"
       KR_DATABASE_URL: sqlite:////data/db/knowledge_rescue.db
       KR_DOCUMENTS_DIR: /data/documents
@@ -13,6 +13,7 @@ services:
       KR_CORS_ORIGINS: ${KR_CORS_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
       KR_AUTH_SECRET_KEY: ${KR_AUTH_SECRET_KEY:-}
       KR_SEED_DEMO_DATA: ${KR_SEED_DEMO_DATA:-false}
+      KR_ROUND2_DEMO_ACCESS: ${KR_ROUND2_DEMO_ACCESS:-true}
       KR_ENABLE_OPTIONAL_AI: "false"
       KR_OPTIONAL_SPEECH_API_KEY: ""
       KR_OPTIONAL_LLM_API_KEY: ""
@@ -42,7 +43,7 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
     ports:
-      - "127.0.0.1:${KR_FRONTEND_PORT:-8080}:80"
+      - "${KR_FRONTEND_PORT:-8080}:80"
     depends_on:
       backend:
         condition: service_healthy

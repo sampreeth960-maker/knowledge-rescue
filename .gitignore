@@ -44,3 +44,11 @@ storage/
 
 # TypeScript generated build metadata
 *.tsbuildinfo
+
+# Root dependencies, large media exports, and temporary verification/AI Studio assets
+node_modules/
+*.mp4
+.playwright-cli/
+.aistudio/
+public/assets/aistudio/
+
